@@ -35,7 +35,7 @@ const CaviotPWA=(()=>{
       const check=()=>reg.update().catch(()=>{});
       // Offline exports of smooth (non-sharp) designs need the 17 MB print surface. Fetch it once in the
       // background on fast unmetered-looking connections (the worker caches it); otherwise on first export.
-      const c=navigator.connection;if(c&&!c.saveData&&c.effectiveType==='4g'&&c.type!=='cellular')setTimeout(()=>{if(navigator.serviceWorker.controller)fetch('templates/ETSYFOLGER-print.mesh').then(r=>r.arrayBuffer()).catch(()=>{})},15000);
+      const c=navigator.connection,printSurface=typeof CaviotLabels!=='undefined'&&CaviotLabels.builtinSleeve?CaviotLabels.assets.surface('print'):'';if(printSurface&&c&&!c.saveData&&c.effectiveType==='4g'&&c.type!=='cellular')setTimeout(()=>{if(navigator.serviceWorker.controller)fetch(printSurface).then(r=>r.arrayBuffer()).catch(()=>{})},15000);
       setInterval(check,30*60*1000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')check()});
     }).catch(error=>console.warn('Offline support unavailable:',error.message));
   });

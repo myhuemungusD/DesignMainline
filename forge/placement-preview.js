@@ -1,7 +1,7 @@
 'use strict';
 // Placement uses the original 7,118-face sleeve. Export never uses this overlay.
 let placementMesh=null,placementTexture=null,placementImageMap=null,placementTimer=null,placementFrame=null,placementPointer=null;
-let placementOtherTexture=null,placementOtherMap=null;
+let placementOtherTexture=null;
 const placementUniforms={otherLogo:{value:null},otherEnabled:{value:0},otherCenter:{value:new THREE.Vector2()},otherSize:{value:new THREE.Vector2(30,30)},otherRotation:{value:new THREE.Vector2(1,0)},logo:{value:null},arc:{value:null},perimeter:{value:1},center:{value:new THREE.Vector2()},size:{value:new THREE.Vector2(30,30)},rotation:{value:new THREE.Vector2(1,0)}};
 function ensurePlacementMesh(){
  if(placementMesh||!templateBase||!scene)return;
@@ -10,7 +10,7 @@ function ensurePlacementMesh(){
  const arc=new THREE.DataTexture(pixels,chart.arc.length,1,THREE.RGBAFormat);arc.minFilter=arc.magFilter=THREE.LinearFilter;arc.generateMipmaps=false;arc.needsUpdate=true;placementUniforms.arc.value=arc;placementUniforms.perimeter.value=chart.perimeter;
  placementTexture=new THREE.CanvasTexture(els.heightmapCanvas);placementTexture.minFilter=placementTexture.magFilter=THREE.LinearFilter;placementTexture.generateMipmaps=false;placementUniforms.logo.value=placementTexture;
  placementOtherTexture=new THREE.CanvasTexture(document.createElement('canvas'));placementOtherTexture.minFilter=placementOtherTexture.magFilter=THREE.LinearFilter;placementOtherTexture.generateMipmaps=false;placementUniforms.otherLogo.value=placementOtherTexture;
- const material=new THREE.MeshStandardMaterial({color:0xd2cec5,roughness:.48,metalness:.08,side:THREE.DoubleSide});
+ const material=previewMaterial();
  material.onBeforeCompile=shader=>{
   for(const [name,value]of Object.entries(placementUniforms))shader.uniforms['place_'+name]=value;
   shader.vertexShader='varying vec3 placePosition; varying vec3 placeNormal;\n'+shader.vertexShader;
