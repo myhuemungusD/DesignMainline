@@ -1,11 +1,12 @@
 'use strict';
 let repairOnExport=false;
-const repairPanel=document.createElement('div');repairPanel.className='mesh-repair-panel';repairPanel.innerHTML='<button class="btn btn-ghost btn-sm" id="makeWatertight">Make watertight</button><span id="repairStatus" role="status">Checks the current mesh; preserves the sleeve cavity.</span>';
+const repairIdleNote=(typeof CaviotLabels!=='undefined'&&CaviotLabels.builtinSleeve===false)?'Checks the current mesh. Openings in an imported STL stay.':'Checks the current mesh; preserves the model cavity.';
+const repairPanel=document.createElement('div');repairPanel.className='mesh-repair-panel';repairPanel.innerHTML='<button class="btn btn-ghost btn-sm" id="makeWatertight">Make watertight</button><span id="repairStatus" role="status">'+repairIdleNote+'</span>';
 document.querySelector('.canvas-wrap')?.appendChild(repairPanel);
 if(!repairPanel.isConnected)document.getElementById('threeContainer').parentElement.appendChild(repairPanel);
 const repairButton=document.getElementById('makeWatertight'),repairStatus=document.getElementById('repairStatus');
 repairButton.onclick=()=>{
- if(!previewMesh?.positions?.length){repairStatus.textContent='Add a design or load the sleeve first.';return}
+ if(!previewMesh?.positions?.length){repairStatus.textContent='Add a design or load a shape first.';return}
  if(exportBusy)return;
  repairButton.disabled=true;repairStatus.textContent='Checking and repairing mesh…';const revision=projectRevision,source=previewMesh,worker=new Worker('repair-worker.js');
  const end=()=>{clearTimeout(timer);worker.terminate();repairButton.disabled=false};
@@ -19,5 +20,5 @@ repairButton.onclick=()=>{
  };
  worker.postMessage({positions:source.positions,indices:source.indices});
 };
-document.querySelector('.shell').addEventListener('input',()=>{repairStatus.textContent=repairOnExport?'Design changed. Repair will run again on export.':'Checks the current mesh; preserves the sleeve cavity.'});
-const beforeRepairReplace=replaceTemplateMesh;replaceTemplateMesh=function(...args){beforeRepairReplace(...args);repairStatus.textContent=repairOnExport?'Design updated. Check again or export with repair enabled.':'Checks the current mesh; preserves the sleeve cavity.'};
+document.querySelector('.shell').addEventListener('input',()=>{repairStatus.textContent=repairOnExport?'Design changed. Repair will run again on export.':repairIdleNote});
+const beforeRepairReplace=replaceTemplateMesh;replaceTemplateMesh=function(...args){beforeRepairReplace(...args);repairStatus.textContent=repairOnExport?'Design updated. Check again or export with repair enabled.':repairIdleNote};
