@@ -95,6 +95,7 @@ function textOutlineSource(img) {
       const c = document.createElement('canvas');
       c.width = w; c.height = h;
       const cx = c.getContext('2d', { willReadFrequently: true });
+      if (!cx) throw Error('No canvas context');
       cx.drawImage(img, 0, 0);
       const data = cx.getImageData(0, 0, w, h).data;
       const lum = new Float32Array(w * h);
@@ -230,6 +231,7 @@ function photoTraceSource(img, style) {
       const c = document.createElement('canvas');
       c.width = w; c.height = h;
       const cx = c.getContext('2d', { willReadFrequently: true });
+      if (!cx) throw Error('No canvas context');
       cx.drawImage(img, 0, 0);
       const data = cx.getImageData(0, 0, w, h).data;
       const lum = new Float32Array(w * h);
@@ -343,6 +345,7 @@ function traceLogo(source, w, h, lightHigh, trim) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   const cx = c.getContext('2d', { willReadFrequently: true });
+  if (!cx) return null; // no canvas memory: the caller falls back to the grid
   cx.imageSmoothingEnabled = true;
   cx.imageSmoothingQuality = 'high';
   cx.drawImage(source, 0, 0, w, h);
@@ -493,7 +496,7 @@ function applyBgRemoval(img, state = AppState, edgeOnly = false) {
   const hit = cacheableSource(img) && bgRemovalCache.get(img);
   if (hit && hit.key === key) return hit.canvas;
   const c = keyBackground(img, state, edgeOnly);
-  if (cacheableSource(img)) { keyedCanvases.add(c); bgRemovalCache.set(img, { key, canvas: c }); }
+  if (c !== img && cacheableSource(img)) { keyedCanvases.add(c); bgRemovalCache.set(img, { key, canvas: c }); }
   return c;
 }
 // Background removal and the pixel-grid check read every source pixel back from a canvas, which costs seconds on a
@@ -506,6 +509,8 @@ function keyBackground(img, state, edgeOnly) {
   c.width = img.width;
   c.height = img.height;
   const ctx = c.getContext('2d');
+  // No canvas memory: keep the picture as it is (background not removed) instead of failing the rebuild.
+  if (!ctx) return img;
   ctx.drawImage(img, 0, 0);
   const id = ctx.getImageData(0, 0, c.width, c.height);
   const d = id.data;
@@ -560,6 +565,7 @@ function autoDetectBgColor(img, state = AppState) {
   const s = 48;
   c.width = s; c.height = s;
   const ctx = c.getContext('2d');
+  if (!ctx) return; // no canvas memory: keep the current background colour
   ctx.drawImage(img, 0, 0, s, s);
   const d = ctx.getImageData(0, 0, s, s).data;
   // Choose an actual dominant border color, never an average of unrelated colors.
@@ -587,7 +593,7 @@ function measureBlockPixelSize(source) {
   let data;
   try {
     const c = document.createElement('canvas'); c.width = w; c.height = h;
-    const ctx = c.getContext('2d'); ctx.drawImage(source, 0, 0); data = ctx.getImageData(0, 0, w, h).data;
+    const ctx = c.getContext('2d'); if (!ctx) return 1; ctx.drawImage(source, 0, 0); data = ctx.getImageData(0, 0, w, h).data;
   } catch (_) { return 1; }
   const hist = Array.from({ length: 9 }, (_, p) => new Uint32Array(p));
   let total = 0;
@@ -607,7 +613,7 @@ function hasOwnAlpha(img) {
   let found = false;
   try {
     const c = document.createElement('canvas'); c.width = 128; c.height = 128;
-    const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0, 128, 128);
+    const ctx = c.getContext('2d'); if (!ctx) throw Error('No canvas context'); ctx.drawImage(img, 0, 0, 128, 128);
     const d = ctx.getImageData(0, 0, 128, 128).data;
     for (let i = 3; i < d.length; i += 4) if (d[i] < 250) { found = true; break; }
   } catch (_) { found = true; }
@@ -724,6 +730,15 @@ function buildHeightmapAtDetail(targetSize, image, state = AppState) {
   tmp.width = cols;
   tmp.height = rows;
   const tctx = tmp.getContext('2d');
+  if (!tctx) {
+    // Safari returns null past its canvas memory limit. Say so quietly, at most every few seconds.
+    const now = Date.now();
+    if (typeof quietNote === 'function' && now - (buildHeightmapAtDetail.noted || 0) > 4000) {
+      buildHeightmapAtDetail.noted = now;
+      quietNote('bar', 'Not enough memory to draw this design. Close other tabs and try again.');
+    }
+    return null;
+  }
   tctx.imageSmoothingEnabled = true;
   tctx.imageSmoothingQuality = 'high';
 

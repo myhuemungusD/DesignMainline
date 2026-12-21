@@ -1,6 +1,6 @@
 'use strict';
 // Names and wording that depend on the build. The website, the Mac app and the phone apps have no built-in model: the
-// the editor opens on a blank build plate (empty-start.js) and every label is neutral. Personal mode (Jason's PC copy only:
+// the editor opens on a blank build plate (empty-start.js) and every label is neutral. Personal mode (local copy only:
 // `node serve.mjs --personal` loads personal/personal.js before this file) adds his built-in model with its own name,
 // files, size presets and wording from globalThis.CaviotPersonalPack. Native mode is on when the phone build flag is set
 // (mobile/scripts/sync-www.mjs injects window.CAVIOT_NEUTRAL_LABELS before this file) or when running inside Capacitor.

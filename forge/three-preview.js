@@ -329,7 +329,7 @@ function buildThreePreview() {
     }
     setEmptyState(true);
     updateStats();
-    toast(e.message || 'Mesh build failed', 'error');
+    quietNote('bar', e.message || 'The 3D preview could not be built. Try a smaller image or lower detail.');
     return;
   }
   previewMesh = mesh;

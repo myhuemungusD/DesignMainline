@@ -103,8 +103,17 @@ const PiecesEditor = (() => {
   const jobs = new Map();
   function run(message, transfer = []) {
     if (!worker) {
-      worker = new Worker('pieces-worker.js');
+      // A worker that cannot start (blocked script, out of memory) rejects the job, so the busy line ends with a message.
+      if (typeof Worker !== 'function') return Promise.reject(Error('The geometry worker could not start. Reload and try again.'));
+      try {
+        worker = new Worker('pieces-worker.js');
+      } catch (error) {
+        worker = null;
+        return Promise.reject(Error('The geometry worker could not start. Reload and try again.'));
+      }
+      const w = worker;
       worker.onmessage = ({ data }) => {
+        if (!data || typeof data !== 'object') return;
         const j = jobs.get(data.id);
         if (!j) return;
         if (data.progress) {
@@ -116,9 +125,19 @@ const PiecesEditor = (() => {
       };
       worker.onerror = (e) => {
         e.preventDefault?.();
+        // Stop may already have ended this worker (and cleared worker) before its error event arrives.
+        w.terminate();
+        if (worker !== w) return;
         for (const j of jobs.values()) j.reject(Error('The geometry worker stopped. Try again.'));
         jobs.clear();
-        worker.terminate();
+        worker = null;
+      };
+      // A result that cannot be received (messageerror) ends every waiting job now instead of leaving the busy line up.
+      worker.onmessageerror = () => {
+        w.terminate();
+        if (worker !== w) return;
+        for (const j of jobs.values()) j.reject(Error('The geometry worker result could not be read. Try again.'));
+        jobs.clear();
         worker = null;
       };
     }

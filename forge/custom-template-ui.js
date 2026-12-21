@@ -37,9 +37,9 @@ function openTemplateUpload(){customInput.value='';customInput.click()}
 // Any picked or shared file: check the extension and content, convert OBJ/3MF to STL, then the normal STL path.
 async function importTemplateFile(file){
   if(!file)return;
-  if(typeof exportBusy!=='undefined'&&exportBusy){toast('Wait for the export to finish.','error');return}
+  if(typeof exportBusy!=='undefined'&&exportBusy){quietNote('model','Wait for the export to finish, then try again.');return}
   const name=file.name||'template';
-  const refuse=message=>{const text='Could not use '+name+': '+message;toast(text,'error');$('customTemplatePanel').hidden=!customTemplate;customRefusedAt=Date.now();customStatus(text,'bad');return null};
+  const refuse=message=>{const text='Could not use '+name+': '+message;$('customTemplatePanel').hidden=!customTemplate;if(!customTemplate)quietNote('model',text);customRefusedAt=Date.now();customStatus(text,'bad');return null};
   if(file.size>TemplateFormats.MAX_BYTES)return refuse('the file is larger than 100 MB. Simplify it in your mesh tool first.');
   let converted;
   try{const head=new Uint8Array(await file.slice(0,Math.min(file.size,4096)).arrayBuffer());const kind=TemplateFormats.detect(head,name,file.size);
@@ -75,22 +75,27 @@ function syncCustomPanel(){
 function cancelCustomPreparation(){if(customPrepCancel)customPrepCancel()}
 function prepareCustomTemplate(job){
   cancelCustomPreparation();
-  const id=++customPrepSeq,worker=new Worker('template-worker.js');customPrepWorker=worker;customLoading=true;syncCustomPanel();
+  const id=++customPrepSeq;let worker;try{worker=new Worker('template-worker.js')}catch(error){return Promise.reject(Error('The template worker could not start. Reload and try again.'))}customPrepWorker=worker;customLoading=true;syncCustomPanel();
   return new Promise((resolve,reject)=>{
     let ready=null;
     const end=()=>{worker.terminate();if(customPrepWorker===worker){customPrepWorker=null;customPrepCancel=null;customLoading=false}syncCustomPanel()};
     customPrepCancel=()=>{end();const error=Error('Template preparation was cancelled.');error.code='CANCELLED';reject(error)};
     worker.onerror=e=>{e.preventDefault?.();end();reject(Error('The template worker stopped'+(e.message?': '+e.message:'')+'. The mesh may be too large for this browser; try a simplified STL.'))};
+    // A result that cannot be received (messageerror) ends the load now instead of leaving "Loading" on screen.
+    worker.onmessageerror=()=>{end();reject(Error('The template worker stopped: the result could not be read. The mesh may be too large for this browser; try a simplified STL.'))};
     worker.onmessage=({data})=>{
       if(data.id!==id)return;
       if(data.progress){if(!ready){templateStatus('Loading template: '+data.progress+'…');customStatus('Loading: '+data.progress+'…')}return}
       if(data.error){end();reject(Error(data.error));return}
       if(data.stage==='ready'){
         const source=data.source||job.source,t={key:'custom-'+Date.now()+'-'+id,name:job.name,source,report:data.report,orientation:data.base.orientation,base:data.base,display:data.display,preview:data.preview,print:null,repaired:!!(job.repaired||data.report.repaired),embed:null};
-        ready=t;end();resolve(t);
+        ready=t;
+        // The same worker goes on to prepare the full-resolution print surface (it already holds the model), so the page
+        // does not copy a 1.3M-triangle mesh into a second worker. ensureCustomPrint sees t.printWorker and waits for it.
+        worker.onmessage=null;worker.onerror=null;worker.onmessageerror=null;if(customPrepWorker===worker){customPrepWorker=null;customPrepCancel=null;customLoading=false}watchCustomPrint(t,worker);syncCustomPanel();resolve(t);
       }
     };
-    const message={type:'custom-prepare',id,orientation:job.orientation||customDefaults,skipPrint:true};
+    const message={type:'custom-prepare',id,orientation:job.orientation||customDefaults};
     // Phones keep a smaller preview copy (CaviotDevice.device.displayTriangles); desktop leaves the 300k default.
     const displayTriangles=typeof CaviotDevice!=="undefined"?CaviotDevice.device?.displayTriangles:undefined;if(displayTriangles&&displayTriangles!==CustomTemplate.DISPLAY_TRIANGLES)message.displayTriangles=displayTriangles;
     if(job.buffer){message.buffer=job.buffer;worker.postMessage(message,[job.buffer])}else{message.source=job.source;message.report=job.report;worker.postMessage(message)}
@@ -98,12 +103,16 @@ function prepareCustomTemplate(job){
 }
 // The full-resolution print surface is prepared in the background once a custom template is in use.
 function ensureCustomPrint(t=customTemplate){
-  if(!t||t.print||t.printWorker)return;const worker=new Worker('template-worker.js');t.printWorker=worker;
-  const done=()=>{worker.terminate();t.printWorker=null};
+  if(!t||t.print||t.printWorker)return;let worker;try{worker=new Worker('template-worker.js')}catch(error){return}
+  // The plain-view crease normals stay on the page; the print worker does not need them.
+  watchCustomPrint(t,worker);worker.postMessage({type:'custom-print',id:1,base:{...t.base,crease:undefined}});
+  if(customTemplate===t)customSummaryStatus(t);
+}
+function watchCustomPrint(t,worker){
+  t.printWorker=worker;const done=()=>{worker.terminate();if(t.printWorker===worker)t.printWorker=null};
   worker.onmessage=({data})=>{if(data.progress)return;done();if(data.error){if(customTemplate===t)customStatus('Print surface could not be prepared in advance: '+data.error+' Export will try again.','warn');return}t.print=data.print;if(customTemplate===t)customSummaryStatus(t)};
   worker.onerror=e=>{e.preventDefault?.();done();if(customTemplate===t)customStatus('Print surface could not be prepared in advance; export will prepare it.','warn')};
-  worker.postMessage({type:'custom-print',id:1,base:t.base});
-  if(customTemplate===t)customSummaryStatus(t);
+  worker.onmessageerror=()=>{done();if(customTemplate===t)customStatus('Print surface could not be prepared in advance; export will prepare it.','warn')};
 }
 function dropCustomPrint(t){if(t?.printWorker){t.printWorker.terminate();t.printWorker=null}}
 function customSummary(t){
@@ -127,8 +136,8 @@ function customSummary(t){
   return{text:notes.join(' '),level};
 }
 async function loadCustomTemplateFile(file){
-  if(exportBusy){toast('Wait for the export to finish.','error');return}
-  if(file.size>CustomTemplate.MAX_BYTES){const message='Could not use '+file.name+': the STL is larger than 100 MB. Simplify it in your mesh tool first.';toast(message,'error');$('customTemplatePanel').hidden=!customTemplate;customStatus(message,'bad');return}
+  if(exportBusy){quietNote('model','Wait for the export to finish, then try again.');return}
+  if(file.size>CustomTemplate.MAX_BYTES){const message='Could not use '+file.name+': the STL is larger than 100 MB. Simplify it in your mesh tool first.';$('customTemplatePanel').hidden=!customTemplate;if(!customTemplate)quietNote('model',message);customStatus(message,'bad');return}
   const buffer=await file.arrayBuffer();
   // STL has no units. A model far too small to be millimetres is scaled the way slicers do, with a note and one-click undo (no dialog).
   const size=CustomTemplate.quickSize(buffer),units=size?CustomTemplate.guessUnits(size):'mm';
@@ -142,7 +151,7 @@ async function useCustomTemplateBuffer(buffer,name,orientation,{activate=true,re
     installCustomTemplate(t,activate&&customActivatePending);customActivatePending=false;if(!quiet)toast('Template ready: '+name,'success');return t;
   }catch(error){
     if(isCancelled(error))throw error; // the newer preparation owns customActivatePending
-    customActivatePending=false;const message='Could not use this STL: '+error.message;customStatus(message,'bad');templateStatus(message,true);if(!quiet)toast(message,'error');
+    customActivatePending=false;const message='Could not use this STL: '+error.message;customStatus(message,'bad');templateStatus(message,true);if(!quiet&&!customTemplate)quietNote('model',message);
     if(!customTemplate)$('customTemplatePanel').hidden=true;else syncCustomPanel();
     throw error;
   }
@@ -169,7 +178,7 @@ function beforeTemplateChoice(value){
     // Nothing loaded yet: choosing "Custom STL · upload…" opens the file picker (browsers that refuse a
     // picker without a tap still show the hint and focus the upload button).
     if(!customTemplate){$('customTemplatePanel').hidden=true;templateStatus('Choose an STL, OBJ or 3MF file for your shape.',true);try{if(!customLoading)openTemplateUpload()}catch{}$('uploadTemplateBtn').focus();return false}setActiveTemplateBase(customTemplate.display||customTemplate.base);ensureCustomPrint();setTimeout(()=>templateView('front'));return true}
-  if(value==='etsyfolger-v1'){if(!builtinTemplateBase){toast(builtinTemplateError?builtinTemplateError.message:'The '+CaviotLabels.template+' template is still loading.','error');return false}activateBuiltinTemplate();setTimeout(()=>templateView('front'));}
+  if(value==='etsyfolger-v1'){if(!builtinTemplateBase){quietNote('model',builtinTemplateError?builtinTemplateError.message:'The '+CaviotLabels.template+' template is still loading. Try again in a moment.');return false}activateBuiltinTemplate();setTimeout(()=>templateView('front'));}
   return true;
 }
 templateJobData=function(worker,quality){
@@ -217,8 +226,17 @@ async function gunzipBytes(bytes,limit=CustomTemplate.MAX_BYTES){
   for(;;){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>limit){reader.cancel().catch(()=>{});throw Error('The embedded template is larger than 100 MB.')}chunks.push(value)}
   const out=new Uint8Array(total);let offset=0;for(const c of chunks){out.set(c,offset);offset+=c.byteLength}return out.buffer;
 }
+// Packs the model in a worker (same bytes as the page would make); falls back to the page if the worker fails.
+function encodeStlInWorker(positions,indices,header){
+  return new Promise((resolve,reject)=>{let worker;try{worker=new Worker('template-worker.js')}catch(error){reject(error);return}
+    worker.onmessage=({data})=>{worker.terminate();if(data.gz)resolve(data.gz);else reject(Error(data.error||'Packing failed.'))};
+    worker.onerror=e=>{e.preventDefault?.();worker.terminate();reject(Error(e.message||'Packing failed.'))};
+    worker.onmessageerror=()=>{worker.terminate();reject(Error('Packing failed.'))};
+    worker.postMessage({type:'encode-stl',id:1,positions,indices,header})});
+}
 async function encodeCustomTemplate(t){
-  const gz=await gzipBytes(CustomTemplate.toBinarySTL(t.source.positions,t.source.indices,'Caviot custom template: '+t.name.slice(0,50)));
+  const header='Caviot custom template: '+t.name.slice(0,50);
+  const gz=await encodeStlInWorker(t.source.positions,t.source.indices,header).catch(()=>gzipBytes(CustomTemplate.toBinarySTL(t.source.positions,t.source.indices,header)));
   // Skip building a data URL that could never be embedded (base64 is 4/3 of the bytes plus the prefix).
   const fits=Math.ceil(gz.byteLength/3)*4+64<=CUSTOM_EMBED_LIMIT,dataUrl=fits?await blobToDataURL(new Blob([gz],{type:'application/gzip'})):null;
   return{gz,dataUrl:dataUrl&&dataUrl.length<=CUSTOM_EMBED_LIMIT?dataUrl:null,bytes:gz.byteLength};
@@ -226,7 +244,7 @@ async function encodeCustomTemplate(t){
 function customTemplateProjectEntry(){
   if(!customTemplate||AppState.templateId!=='custom-stl')return null;
   if(!customTemplate.embed)throw Error('The custom template is still being packed. Try saving again in a moment.');
-  if(!customTemplate.embed.dataUrl)toast('The template STL is too large to embed ('+(customTemplate.embed.bytes/1048576).toFixed(1)+' MB compressed). Keep the STL file; you will be asked to upload it when reopening.','error');
+  if(!customTemplate.embed.dataUrl)quietNote('bar','The template STL is too large to embed ('+(customTemplate.embed.bytes/1048576).toFixed(1)+' MB compressed). Keep the STL file; you will be asked to upload it when reopening.');
   return{kind:'custom-stl',name:customTemplate.name,triangles:customTemplate.report.triangles,repaired:!!customTemplate.repaired,orientation:CustomTemplate.normalizeOrientation(customTemplate.orientation),mesh:customTemplate.embed.dataUrl};
 }
 // Returns a notice for the "Project opened" toast (a separate toast would be replaced by it at once).

@@ -324,11 +324,11 @@
   }
   function ensureSource() {
     if (typeof designSides !== 'undefined' && designSides[activeDesignSide] && designSides[activeDesignSide].kind === 'text') {
-      toast('Photo styles are for pictures. This layer is lettering.', 'error');
+      quietNote('photo', 'Photo styles are for pictures. This layer is lettering.');
       return false;
     }
     if (!AppState.image && !AppState.photoSource) {
-      toast('Add a photo first', 'error');
+      quietNote('photo', 'Add a photo first.');
       return false;
     }
     if (!AppState.photoSource) AppState.photoSource = AppState.image;
@@ -433,6 +433,7 @@
         clearTimeout(timerId);
         thread.removeEventListener('message', onMsg);
         thread.removeEventListener('error', onErr);
+        thread.removeEventListener('messageerror', onMsgErr);
         if (cancelWorker === cancel) cancelWorker = null;
       }
       const timerId = setTimeout(() => {
@@ -446,6 +447,9 @@
         if (data.error) finish(reject, Error(data.error));
         else finish(resolve, data);
       }
+      // A result that cannot be received (messageerror) ends the job now, so the page converts the photo itself
+      // instead of waiting for the 30 s timeout. The worker itself is fine, so it is kept.
+      function onMsgErr() { finish(reject, Error('Photo conversion result could not be read')); }
       function onErr() {
         finish(reject, Error('Photo conversion failed'));
         workerBroken = true;
@@ -462,6 +466,7 @@
       cancelWorker = cancel;
       thread.addEventListener('message', onMsg);
       thread.addEventListener('error', onErr);
+      thread.addEventListener('messageerror', onMsgErr);
       try { thread.postMessage({ id, rgba, width: pixels.width, height: pixels.height, options }, [rgba.buffer]); }
       catch (error) { finish(reject, error); }
     });
@@ -472,7 +477,7 @@
     const id = ++jobId;
     globalThis.photoBusy = true;
     clearTimeout(timer);
-    timer = setTimeout(() => { run(id).catch((error) => { if (id === jobId) toast(error.message || 'Could not convert this photo', 'error'); }); }, 120);
+    timer = setTimeout(() => { run(id).catch((error) => { if (id === jobId) quietNote('photo', error.message || 'Could not convert this photo'); }); }, 120);
   }
   async function run(id) {
     try {
@@ -624,7 +629,7 @@
     if (!photoOn() || !ensureSource()) return;
     const find = $('photoFind');
     if (find && find.disabled) {
-      toast('Find subject needs a computer. Tap the subject on this phone.', 'error');
+      quietNote('photo', 'Find subject needs a computer. Tap the subject on this phone.');
       return;
     }
     const pixels = sampleCanvas();
@@ -713,7 +718,7 @@
     if (Math.abs(deg) % 180 === 0) { canvas.width = w; canvas.height = h; }
     else { canvas.width = h; canvas.height = w; }
     const ctx = canvas.getContext('2d');
-    if (!ctx) { toast('Not enough memory to rotate this photo', 'error'); return; }
+    if (!ctx) { quietNote('photo', 'Not enough memory to rotate this photo'); return; }
     ctx.translate(canvas.width / 2, canvas.height / 2);
     ctx.rotate(deg * Math.PI / 180);
     ctx.drawImage(src, -w / 2, -h / 2);
@@ -738,7 +743,7 @@
     canvas.width = src.width;
     canvas.height = src.height;
     const ctx = canvas.getContext('2d');
-    if (!ctx) { toast('Not enough memory to flip this photo', 'error'); return; }
+    if (!ctx) { quietNote('photo', 'Not enough memory to flip this photo'); return; }
     ctx.translate(canvas.width, 0);
     ctx.scale(-1, 1);
     ctx.drawImage(src, 0, 0);
@@ -807,7 +812,7 @@
   if (tap) tap.addEventListener('click', () => { if (photoOn()) setPicking(!picking); });
   const find = $('photoFind');
   if (find) find.addEventListener('click', () => {
-    findSubject().catch((error) => toast(error.message || 'Could not find a subject', 'error'));
+    findSubject().catch((error) => quietNote('photo', error.message || 'Could not find a subject'));
   });
   const swap = $('photoSwap');
   if (swap) swap.addEventListener('change', onControl);

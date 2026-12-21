@@ -47,11 +47,13 @@ function regenerate() {
     const now = Date.now();
     if (now - AppState.lastSilhouetteToast > 4000) {
       AppState.lastSilhouetteToast = now;
-      toast(built.toastMsg, 'error');
+      quietNote('trim', built.toastMsg);
     }
   }
 
-  drawHeightmapPreview();
+  // A depth or finish change reuses the raster, and the 2D preview already shows it: skip the per-pixel redraw
+  // (on a phone it cost ~35 ms per slider step while dragging).
+  if (!same || drawHeightmapPreview.drawn !== built.hm) drawHeightmapPreview();
   buildThreePreview();
   updateStats();
 }
@@ -66,6 +68,7 @@ function buildExportMesh() {
 
 function drawHeightmapPreview() {
   const canvas = els.heightmapCanvas;
+  drawHeightmapPreview.drawn = null;
   if (!canvas || !AppState.heightmap) {
     if (els.hmEmpty) els.hmEmpty.style.display = '';
     return;
@@ -75,6 +78,7 @@ function drawHeightmapPreview() {
   canvas.width = cols;
   canvas.height = rows;
   const ctx = canvas.getContext('2d');
+  if (!ctx) return; // no canvas memory: leave the 2D preview as it is
   const img = ctx.createImageData(cols, rows);
   const hm = AppState.heightmap;
   for (let i = 0; i < rows * cols; i++) {
@@ -85,6 +89,7 @@ function drawHeightmapPreview() {
     img.data[i * 4 + 3] = AppState.alphaMap ? AppState.alphaMap[i] : 255;
   }
   ctx.putImageData(img, 0, 0);
+  drawHeightmapPreview.drawn = hm;
   if (els.hmInfo) els.hmInfo.textContent = cols + '×' + rows;
 }
 
@@ -183,7 +188,7 @@ function downloadBlob(blob, filename) {
   filename = safeDownloadName(filename);
   const stl = /\.stl$/i.test(filename);
   if (!blob || blob.size < (stl ? 84 : 1)) {
-    toast('The export file was empty. Nothing was saved.', 'error');
+    quietNote('bar', 'The export file was empty. Nothing was saved.');
     return false;
   }
   // iOS, and desktop Safari, ignore an <a download> click that happens after a

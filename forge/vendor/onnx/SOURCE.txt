@@ -9,4 +9,4 @@ Caviot Studio loads these files when Find subject is clicked, and not on a phone
 in the light memory tier. They are not precached.
 
 Licence
-MIT. Copyright (c) Microsoft Corporation.
+MIT. Copyright (c) Microsoft Corporation. The full text is LICENSE in this folder.

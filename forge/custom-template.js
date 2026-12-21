@@ -17,6 +17,75 @@ globalThis.CustomTemplate = (() => {
     return e;
   };
 
+  // ---------- Hash tables on typed arrays ----------
+  // Welding, decimation and refinement look up millions of vertex triples and edges. A Map with a string or
+  // 53-bit number key allocates per entry; on a 1.3M-triangle file those Maps took over 2 s plus most of the
+  // garbage collection. These open-addressing tables give the same answers (lookups only, nothing iterates them),
+  // so every result, and every export, is unchanged.
+  const nextPow2 = (n) => {
+    let s = 16;
+    while (s < n) s *= 2;
+    return s;
+  };
+  const mix = (h) => {
+    h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+    return h ^ (h >>> 16);
+  };
+  // Unordered vertex pair (an edge) -> a non-negative integer. get() returns -1 when the edge is not stored.
+  function pairTable(hint = 1024) {
+    let size = nextPow2(hint * 2),
+      mask = size - 1,
+      lo = new Uint32Array(size),
+      hi = new Uint32Array(size),
+      val = new Int32Array(size).fill(-1),
+      count = 0;
+    const find = (a, b) => {
+      let h = mix(Math.imul(a, 0x9e3779b1) ^ b) & mask;
+      while (val[h] >= 0 && (lo[h] !== a || hi[h] !== b)) h = (h + 1) & mask;
+      return h;
+    };
+    const grow = () => {
+      const oLo = lo,
+        oHi = hi,
+        oVal = val;
+      size *= 2;
+      mask = size - 1;
+      lo = new Uint32Array(size);
+      hi = new Uint32Array(size);
+      val = new Int32Array(size).fill(-1);
+      for (let i = 0; i < oVal.length; i++)
+        if (oVal[i] >= 0) {
+          const h = find(oLo[i], oHi[i]);
+          lo[h] = oLo[i];
+          hi[h] = oHi[i];
+          val[h] = oVal[i];
+        }
+    };
+    return {
+      get(a, b) {
+        return a < b ? val[find(a, b)] : val[find(b, a)];
+      },
+      set(a, b, v) {
+        if (a > b) [a, b] = [b, a];
+        let h = find(a, b);
+        if (val[h] < 0) {
+          if ((count + 1) * 2 > size) {
+            grow();
+            h = find(a, b);
+          }
+          count++;
+          lo[h] = a;
+          hi[h] = b;
+        }
+        val[h] = v;
+      },
+      get size() {
+        return count;
+      },
+    };
+  }
+
   // ---------- Parsing ----------
   function parseSTL(buffer) {
     if (ArrayBuffer.isView(buffer)) buffer = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
@@ -112,7 +181,7 @@ globalThis.CustomTemplate = (() => {
       table = new Int32Array(size).fill(-1);
     const q = new Float64Array(n * 3),
       remap = new Uint32Array(n),
-      out = [];
+      out = new Float32Array(n * 3);
     let count = 0;
     for (let i = 0; i < n; i++) {
       const x = Math.round(soup[i * 3] * scale),
@@ -126,7 +195,9 @@ globalThis.CustomTemplate = (() => {
           q[count * 3] = x;
           q[count * 3 + 1] = y;
           q[count * 3 + 2] = z;
-          out.push(soup[i * 3], soup[i * 3 + 1], soup[i * 3 + 2]);
+          out[count * 3] = soup[i * 3];
+          out[count * 3 + 1] = soup[i * 3 + 1];
+          out[count * 3 + 2] = soup[i * 3 + 2];
           remap[i] = count++;
           break;
         }
@@ -137,12 +208,18 @@ globalThis.CustomTemplate = (() => {
         h = (h + 1) & mask;
       }
     }
-    const positions = new Float32Array(out),
-      faces = [];
+    const positions = out.slice(0, count * 3),
+      triangles = n / 3,
+      faces = new Uint32Array(triangles * 3),
+      sorted = new Uint32Array(triangles * 3),
+      faceSize = nextPow2(triangles * 2),
+      faceMask = faceSize - 1,
+      faceTable = new Int32Array(faceSize).fill(-1);
     let degenerate = 0,
-      duplicate = 0;
-    const seen = new Map();
-    for (let f = 0; f < n / 3; f++) {
+      duplicate = 0,
+      kept = 0;
+    // A face is a duplicate when an earlier kept face uses the same three vertices in any order.
+    for (let f = 0; f < triangles; f++) {
       const a = remap[f * 3],
         b = remap[f * 3 + 1],
         c = remap[f * 3 + 2];
@@ -150,18 +227,34 @@ globalThis.CustomTemplate = (() => {
         degenerate++;
         continue;
       }
-      const s = [a, b, c].sort((u, v) => u - v),
-        key = s[0] * count + s[1];
-      let list = seen.get(key);
-      if (list?.includes(s[2])) {
+      const s0 = Math.min(a, b, c),
+        s2 = Math.max(a, b, c),
+        s1 = a + b + c - s0 - s2;
+      let h = mix(Math.imul(s0, 0x9e3779b1) ^ Math.imul(s1, 0x85ebca77) ^ Math.imul(s2, 0xc2b2ae3d)) & faceMask,
+        dup = false;
+      for (;;) {
+        const k = faceTable[h];
+        if (k < 0) break;
+        if (sorted[k * 3] === s0 && sorted[k * 3 + 1] === s1 && sorted[k * 3 + 2] === s2) {
+          dup = true;
+          break;
+        }
+        h = (h + 1) & faceMask;
+      }
+      if (dup) {
         duplicate++;
         continue;
       }
-      if (list) list.push(s[2]);
-      else seen.set(key, [s[2]]);
-      faces.push(a, b, c);
+      faceTable[h] = kept;
+      sorted[kept * 3] = s0;
+      sorted[kept * 3 + 1] = s1;
+      sorted[kept * 3 + 2] = s2;
+      faces[kept * 3] = a;
+      faces[kept * 3 + 1] = b;
+      faces[kept * 3 + 2] = c;
+      kept++;
     }
-    return { positions, indices: new Uint32Array(faces), welded: n - count, degenerate, duplicate };
+    return { positions, indices: faces.slice(0, kept * 3), welded: n - count, degenerate, duplicate };
   }
   // Half-edge groups via a vertex-bucketed table; avoids millions of string keys.
   function edgeTable(indices, vertexCount) {
@@ -633,24 +726,54 @@ globalThis.CustomTemplate = (() => {
     if (tris <= target) return base;
     const ext = base.bounds.max.map((v, a) => v - base.bounds.min[a]);
     let cell = Math.cbrt(ext[0] * ext[1] * ext[2] || 1) / Math.sqrt(target / 2);
+    const P = base.positions,
+      I = base.indices,
+      n = P.length / 3,
+      remap = new Uint32Array(n),
+      sums = new Float64Array(n * 4),
+      out = new Uint32Array(I.length),
+      minX = base.bounds.min[0],
+      minZ = base.bounds.min[2];
     for (let attempt = 0; attempt < 8; attempt++) {
-      const P = base.positions,
-        n = P.length / 3,
-        map = new Map(),
-        remap = new Uint32Array(n),
-        sums = [];
+      // Grid cell (ix, iy, iz) -> cluster id, numbered in first-seen order (as the Map it replaces did).
+      let size = nextPow2(Math.min(n, target) * 2),
+        keys = new Float64Array(size * 3),
+        ids = new Int32Array(size).fill(-1),
+        clusters = 0;
+      const slot = (x, y, z) => {
+        let h = mix(Math.imul(x | 0, 73856093) ^ Math.imul(y | 0, 19349663) ^ Math.imul(z | 0, 83492791)) & (size - 1);
+        while (ids[h] >= 0 && (keys[h * 3] !== x || keys[h * 3 + 1] !== y || keys[h * 3 + 2] !== z)) h = (h + 1) & (size - 1);
+        return h;
+      };
+      sums.fill(0);
       for (let i = 0; i < n; i++) {
-        const key =
-          Math.floor((P[i * 3] - base.bounds.min[0]) / cell) +
-          ',' +
-          Math.floor(P[i * 3 + 1] / cell) +
-          ',' +
-          Math.floor((P[i * 3 + 2] - base.bounds.min[2]) / cell);
-        let v = map.get(key);
-        if (v === undefined) {
-          v = sums.length / 4;
-          map.set(key, v);
-          sums.push(0, 0, 0, 0);
+        const x = Math.floor((P[i * 3] - minX) / cell),
+          y = Math.floor(P[i * 3 + 1] / cell),
+          z = Math.floor((P[i * 3 + 2] - minZ) / cell);
+        let h = slot(x, y, z),
+          v = ids[h];
+        if (v < 0) {
+          if ((clusters + 1) * 2 > size) {
+            const oKeys = keys,
+              oIds = ids;
+            size *= 2;
+            keys = new Float64Array(size * 3);
+            ids = new Int32Array(size).fill(-1);
+            for (let j = 0; j < oIds.length; j++)
+              if (oIds[j] >= 0) {
+                const g = slot(oKeys[j * 3], oKeys[j * 3 + 1], oKeys[j * 3 + 2]);
+                keys[g * 3] = oKeys[j * 3];
+                keys[g * 3 + 1] = oKeys[j * 3 + 1];
+                keys[g * 3 + 2] = oKeys[j * 3 + 2];
+                ids[g] = oIds[j];
+              }
+            h = slot(x, y, z);
+          }
+          v = clusters++;
+          ids[h] = v;
+          keys[h * 3] = x;
+          keys[h * 3 + 1] = y;
+          keys[h * 3 + 2] = z;
         }
         sums[v * 4] += P[i * 3];
         sums[v * 4 + 1] += P[i * 3 + 1];
@@ -658,41 +781,68 @@ globalThis.CustomTemplate = (() => {
         sums[v * 4 + 3]++;
         remap[i] = v;
       }
-      const positions = new Float32Array((sums.length / 4) * 3);
-      for (let v = 0; v < sums.length / 4; v++) for (let a = 0; a < 3; a++) positions[v * 3 + a] = sums[v * 4 + a] / sums[v * 4 + 3];
-      const out = [];
-      for (let f = 0; f < base.indices.length; f += 3) {
-        const a = remap[base.indices[f]],
-          b = remap[base.indices[f + 1]],
-          c = remap[base.indices[f + 2]];
-        if (a !== b && b !== c && c !== a) out.push(a, b, c);
+      const positions = new Float32Array(clusters * 3);
+      for (let v = 0; v < clusters; v++) for (let a = 0; a < 3; a++) positions[v * 3 + a] = sums[v * 4 + a] / sums[v * 4 + 3];
+      let kept = 0;
+      for (let f = 0; f < I.length; f += 3) {
+        const a = remap[I[f]],
+          b = remap[I[f + 1]],
+          c = remap[I[f + 2]];
+        if (a !== b && b !== c && c !== a) {
+          out[kept++] = a;
+          out[kept++] = b;
+          out[kept++] = c;
+        }
       }
-      if (out.length / 3 <= target * 1.15 || attempt === 7) {
-        const d = { ...base, positions, indices: new Uint32Array(out), decimated: true, sourceTriangles: tris };
+      if (kept / 3 <= target * 1.15 || attempt === 7) {
+        const d = { ...base, positions, indices: out.slice(0, kept), decimated: true, sourceTriangles: tris };
         d.bounds = bounds(positions);
         return d;
       }
-      cell *= Math.sqrt(out.length / 3 / target);
+      cell *= Math.sqrt(kept / 3 / target);
     }
   }
 
   // ---------- Preparation (typed-array port of SleeveTemplate.prepare) ----------
+  // Bounding-volume tree over the faces, used only by rayNearest (the wall-thickness rays). The tree shape, node order
+  // and box values are the same as the earlier version that used plain arrays; the storage is flat typed arrays, and
+  // each leaf's triangle corners are copied next to each other in leaf order ('tri', in the positions' own number
+  // type, so every corner value is exactly the same). The rays then read memory in a straight line instead of
+  // jumping through order -> indices -> positions for every triangle.
   function buildBVH(P, I) {
     const faces = I.length / 3,
       order = new Uint32Array(faces),
       cent = new Float32Array(faces * 3);
+    // Per-face boxes (min and max of the three corners, so a node's box is the same min/max over its corners).
+    const fb = new P.constructor(faces * 6);
     for (let f = 0; f < faces; f++) {
       order[f] = f;
-      for (let a = 0; a < 3; a++) cent[f * 3 + a] = (P[I[f * 3] * 3 + a] + P[I[f * 3 + 1] * 3 + a] + P[I[f * 3 + 2] * 3 + a]) / 3;
+      for (let a = 0; a < 3; a++) {
+        const x = P[I[f * 3] * 3 + a],
+          y = P[I[f * 3 + 1] * 3 + a],
+          z = P[I[f * 3 + 2] * 3 + a];
+        cent[f * 3 + a] = (x + y + z) / 3;
+        let lo = x,
+          hi = x;
+        if (y < lo) lo = y;
+        if (y > hi) hi = y;
+        if (z < lo) lo = z;
+        if (z > hi) hi = z;
+        fb[f * 6 + a] = lo;
+        fb[f * 6 + 3 + a] = hi;
+      }
     }
-    const lo = [],
-      hi = [],
-      left = [],
-      right = [],
-      start = [],
-      count = [];
+    // Leaves hold at most 8 faces and a split halves the range, so every leaf has at least 4 faces (unless the
+    // whole mesh has fewer than 9): at most faces / 4 leaves and faces / 2 nodes.
+    const cap = (faces >> 1) + 2,
+      box = new Float64Array(cap * 6),
+      left = new Int32Array(cap),
+      right = new Int32Array(cap),
+      start = new Uint32Array(cap),
+      count = new Uint32Array(cap);
+    let nodes = 0;
     const make = (s, e) => {
-      const node = lo.length / 3;
+      const node = nodes++;
       let l0 = Infinity,
         l1 = Infinity,
         l2 = Infinity,
@@ -700,26 +850,25 @@ globalThis.CustomTemplate = (() => {
         h1 = -Infinity,
         h2 = -Infinity;
       for (let i = s; i < e; i++) {
-        const f = order[i];
-        for (let k = 0; k < 3; k++) {
-          const v = I[f * 3 + k] * 3,
-            x = P[v],
-            y = P[v + 1],
-            z = P[v + 2];
-          if (x < l0) l0 = x;
-          if (x > h0) h0 = x;
-          if (y < l1) l1 = y;
-          if (y > h1) h1 = y;
-          if (z < l2) l2 = z;
-          if (z > h2) h2 = z;
-        }
+        const q = order[i] * 6;
+        if (fb[q] < l0) l0 = fb[q];
+        if (fb[q + 1] < l1) l1 = fb[q + 1];
+        if (fb[q + 2] < l2) l2 = fb[q + 2];
+        if (fb[q + 3] > h0) h0 = fb[q + 3];
+        if (fb[q + 4] > h1) h1 = fb[q + 4];
+        if (fb[q + 5] > h2) h2 = fb[q + 5];
       }
-      lo.push(l0, l1, l2);
-      hi.push(h0, h1, h2);
-      left.push(-1);
-      right.push(-1);
-      start.push(s);
-      count.push(e - s);
+      const b6 = node * 6;
+      box[b6] = l0;
+      box[b6 + 1] = l1;
+      box[b6 + 2] = l2;
+      box[b6 + 3] = h0;
+      box[b6 + 4] = h1;
+      box[b6 + 5] = h2;
+      left[node] = -1;
+      right[node] = -1;
+      start[node] = s;
+      count[node] = e - s;
       if (e - s <= 8) return node;
       const ext = [h0 - l0, h1 - l1, h2 - l2],
         axis = ext[0] >= ext[1] && ext[0] >= ext[2] ? 0 : ext[1] >= ext[2] ? 1 : 2,
@@ -753,85 +902,246 @@ globalThis.CustomTemplate = (() => {
       return node;
     };
     make(0, faces);
-    return {
-      lo: Float64Array.from(lo),
-      hi: Float64Array.from(hi),
-      left: Int32Array.from(left),
-      right: Int32Array.from(right),
-      start: Uint32Array.from(start),
-      count: Uint32Array.from(count),
-      order,
-      P,
-      I,
-    };
+    const tri = new P.constructor(faces * 9);
+    for (let i = 0; i < faces; i++) {
+      const f = order[i];
+      for (let k = 0; k < 3; k++) {
+        const v = I[f * 3 + k] * 3,
+          o = i * 9 + k * 3;
+        tri[o] = P[v];
+        tri[o + 1] = P[v + 1];
+        tri[o + 2] = P[v + 2];
+      }
+    }
+    return { nodes, box, left, right, start, count, tri, order, P, I };
   }
-  function rayNearest(t, ox, oy, oz, dx, dy, dz, limit = Infinity) {
-    let nearest = limit;
-    const stack = [0],
-      P = t.P,
-      I = t.I;
-    while (stack.length) {
-      const node = stack.pop();
-      let tmin = 0,
-        tmax = nearest,
-        ok = true;
-      for (let a = 0; a < 3 && ok; a++) {
-        const o = a === 0 ? ox : a === 1 ? oy : oz,
-          d = a === 0 ? dx : a === 1 ? dy : dz,
-          l = t.lo[node * 3 + a],
-          h = t.hi[node * 3 + a];
-        if (Math.abs(d) < 1e-12) {
-          if (o < l - 1e-7 || o > h + 1e-7) ok = false;
+  // Nearest hit along a ray, ignoring hits closer than 0.002 mm and stopping at 'limit'. The traversal order (right
+  // child first), the box and triangle tests and their arithmetic are exactly those of the earlier version, so every
+  // thickness, and every export, is the same (big-model-tests.mjs pins this against a copy of the earlier code).
+  // 'roots' lists where the walk starts, in walk order: [0] for the whole tree, or the nodes near a group of rays.
+  // Starting below the root only skips box tests of parent nodes, which never change the answer: a parent's box
+  // holds its children's, and the box test is monotone in the box bounds and in 'nearest', so whenever a leaf's own
+  // test passes, every parent on its path passed when it was tested.
+  let rayStack = new Int32Array(256);
+  const WHOLE_TREE = new Int32Array(1);
+  function traceRay(t, roots, rootCount, ox, oy, oz, dx, dy, dz, limit) {
+    let nearest = limit,
+      stack = rayStack;
+    const box = t.box,
+      left = t.left,
+      right = t.right,
+      start = t.start,
+      count = t.count,
+      T = t.tri,
+      flatX = Math.abs(dx) < 1e-12,
+      flatY = Math.abs(dy) < 1e-12,
+      flatZ = Math.abs(dz) < 1e-12,
+      // Near and far box planes on each axis. For d > 0 the low plane is always the near one ((l - o) / d is
+      // monotone in l), so the swap the earlier code did never changes which value is near.
+      nx = dx > 0 ? 0 : 3,
+      fx = 3 - nx,
+      ny = dy > 0 ? 1 : 4,
+      fy = 5 - ny,
+      nz = dz > 0 ? 2 : 5,
+      fz = 7 - nz;
+    for (let r = 0; r < rootCount; r++) {
+      let top = 0;
+      stack[top++] = roots[r];
+      while (top) {
+        const node = stack[--top],
+          b6 = node * 6;
+        // Slab test, one axis at a time. A ray parallel to an axis only checks that its origin lies inside that
+        // slab (with a small tolerance). Near plane first: once the interval is empty the far plane cannot reopen
+        // it, so a miss skips one division.
+        let tmin = 0,
+          tmax = nearest,
+          s;
+        if (flatX) {
+          if (ox < box[b6] - 1e-7 || ox > box[b6 + 3] + 1e-7) continue;
         } else {
-          let t1 = (l - o) / d,
-            t2 = (h - o) / d;
-          if (t1 > t2) {
-            const x = t1;
-            t1 = t2;
-            t2 = x;
-          }
-          if (t1 > tmin) tmin = t1;
-          if (t2 < tmax) tmax = t2;
-          if (tmin > tmax) ok = false;
+          s = (box[b6 + nx] - ox) / dx;
+          if (s > tmin) tmin = s;
+          if (tmin > tmax) continue;
+          s = (box[b6 + fx] - ox) / dx;
+          if (s < tmax) tmax = s;
+          if (tmin > tmax) continue;
         }
-      }
-      if (!ok) continue;
-      if (t.left[node] >= 0) {
-        stack.push(t.left[node], t.right[node]);
-        continue;
-      }
-      for (let i = t.start[node], e = i + t.count[node]; i < e; i++) {
-        const f = t.order[i],
-          a = I[f * 3] * 3,
-          b = I[f * 3 + 1] * 3,
-          c = I[f * 3 + 2] * 3,
-          e1x = P[b] - P[a],
-          e1y = P[b + 1] - P[a + 1],
-          e1z = P[b + 2] - P[a + 2],
-          e2x = P[c] - P[a],
-          e2y = P[c + 1] - P[a + 1],
-          e2z = P[c + 2] - P[a + 2],
-          hx = dy * e2z - dz * e2y,
-          hy = dz * e2x - dx * e2z,
-          hz = dx * e2y - dy * e2x,
-          det = e1x * hx + e1y * hy + e1z * hz;
-        if (Math.abs(det) < 1e-10) continue;
-        const inv = 1 / det,
-          sx = ox - P[a],
-          sy = oy - P[a + 1],
-          sz = oz - P[a + 2],
-          u = inv * (sx * hx + sy * hy + sz * hz);
-        if (u < -1e-6 || u > 1 + 1e-6) continue;
-        const qx = sy * e1z - sz * e1y,
-          qy = sz * e1x - sx * e1z,
-          qz = sx * e1y - sy * e1x,
-          v = inv * (dx * qx + dy * qy + dz * qz);
-        if (v < -1e-6 || u + v > 1 + 1e-6) continue;
-        const tt = inv * (e2x * qx + e2y * qy + e2z * qz);
-        if (tt > 0.002 && tt < nearest) nearest = tt;
+        if (flatY) {
+          if (oy < box[b6 + 1] - 1e-7 || oy > box[b6 + 4] + 1e-7) continue;
+        } else {
+          s = (box[b6 + ny] - oy) / dy;
+          if (s > tmin) tmin = s;
+          if (tmin > tmax) continue;
+          s = (box[b6 + fy] - oy) / dy;
+          if (s < tmax) tmax = s;
+          if (tmin > tmax) continue;
+        }
+        if (flatZ) {
+          if (oz < box[b6 + 2] - 1e-7 || oz > box[b6 + 5] + 1e-7) continue;
+        } else {
+          s = (box[b6 + nz] - oz) / dz;
+          if (s > tmin) tmin = s;
+          if (tmin > tmax) continue;
+          s = (box[b6 + fz] - oz) / dz;
+          if (s < tmax) tmax = s;
+          if (tmin > tmax) continue;
+        }
+        const L = left[node];
+        if (L >= 0) {
+          if (top + 2 > stack.length) {
+            const bigger = new Int32Array(stack.length * 2);
+            bigger.set(stack);
+            stack = rayStack = bigger;
+          }
+          stack[top++] = L;
+          stack[top++] = right[node];
+          continue;
+        }
+        // Moller-Trumbore against each triangle of the leaf (corners read from the tree's contiguous copy).
+        for (let k = start[node] * 9, e = k + count[node] * 9; k < e; k += 9) {
+          const ax = T[k],
+            ay = T[k + 1],
+            az = T[k + 2],
+            e1x = T[k + 3] - ax,
+            e1y = T[k + 4] - ay,
+            e1z = T[k + 5] - az,
+            e2x = T[k + 6] - ax,
+            e2y = T[k + 7] - ay,
+            e2z = T[k + 8] - az,
+            hx = dy * e2z - dz * e2y,
+            hy = dz * e2x - dx * e2z,
+            hz = dx * e2y - dy * e2x,
+            det = e1x * hx + e1y * hy + e1z * hz;
+          if (Math.abs(det) < 1e-10) continue;
+          const inv = 1 / det,
+            sx = ox - ax,
+            sy = oy - ay,
+            sz = oz - az,
+            u = inv * (sx * hx + sy * hy + sz * hz);
+          if (u < -1e-6 || u > 1 + 1e-6) continue;
+          const qx = sy * e1z - sz * e1y,
+            qy = sz * e1x - sx * e1z,
+            qz = sx * e1y - sy * e1x,
+            v = inv * (dx * qx + dy * qy + dz * qz);
+          if (v < -1e-6 || u + v > 1 + 1e-6) continue;
+          const tt = inv * (e2x * qx + e2y * qy + e2z * qz);
+          if (tt > 0.002 && tt < nearest) nearest = tt;
+        }
       }
     }
     return nearest;
+  }
+  function rayNearest(t, ox, oy, oz, dx, dy, dz, limit = Infinity) {
+    return traceRay(t, WHOLE_TREE, 1, ox, oy, oz, dx, dy, dz, limit);
+  }
+  // Thickness rays of a closed mesh (all with the same finite limit), many at a time; out[i] gets exactly what
+  // rayNearest gives for the ray from point i along -N. The rays are sorted along a Morton curve and taken in groups
+  // of neighbours. One walk per group collects the tree nodes about the size of a ray (or leaves) that come within
+  // a margin of the box around all the group's ray segments (origin to origin + limit along the ray); each ray then
+  // walks only those, in the same order. A node outside that box, by a margin far above rounding error, would fail
+  // its box test for every ray of the group, so leaving it out changes nothing. Measured on a 1.3M-triangle model
+  // this takes about 40% less time than one walk from the root per ray. onGroup(done) reports progress.
+  const RAY_GROUP = 24;
+  let groupRoots = new Int32Array(256);
+  function rayGroups(t, P, N, list, limit, out, onGroup) {
+    const n = list.length,
+      box = t.box,
+      left = t.left,
+      right = t.right;
+    if (!n) return;
+    if (!(limit > 0 && limit < Infinity)) throw Error('rayGroups needs a finite ray limit');
+    let gx0 = Infinity,
+      gy0 = Infinity,
+      gz0 = Infinity,
+      gx1 = -Infinity,
+      gy1 = -Infinity,
+      gz1 = -Infinity;
+    for (let r = 0; r < n; r++) {
+      const i = list[r] * 3;
+      if (P[i] < gx0) gx0 = P[i];
+      if (P[i] > gx1) gx1 = P[i];
+      if (P[i + 1] < gy0) gy0 = P[i + 1];
+      if (P[i + 1] > gy1) gy1 = P[i + 1];
+      if (P[i + 2] < gz0) gz0 = P[i + 2];
+      if (P[i + 2] > gz1) gz1 = P[i + 2];
+    }
+    // Rounding error of a box test is around 1e-16 of the coordinates; the margin is millions of times that.
+    const scale = Math.max(Math.abs(gx0), Math.abs(gx1), Math.abs(gy0), Math.abs(gy1), Math.abs(gz0), Math.abs(gz1)) + limit,
+      margin = 1e-6 + scale * 1e-9,
+      size = limit * 1.5;
+    // Morton key of each origin (10 bits per axis) above the ray's place in 'list' (21 bits).
+    const spread = (v) => {
+      v = (v | (v << 16)) & 0x030000ff;
+      v = (v | (v << 8)) & 0x0300f00f;
+      v = (v | (v << 4)) & 0x030c30c3;
+      return (v | (v << 2)) & 0x09249249;
+    };
+    const cell = (v, lo, hi) => (hi > lo ? Math.min(1023, Math.max(0, Math.floor(((v - lo) / (hi - lo)) * 1024))) : 0) | 0;
+    if (n > 2097152) throw Error('rayGroups: too many rays');
+    const keys = new Float64Array(n);
+    for (let r = 0; r < n; r++) {
+      const i = list[r] * 3;
+      keys[r] = ((spread(cell(P[i], gx0, gx1)) | (spread(cell(P[i + 1], gy0, gy1)) << 1) | (spread(cell(P[i + 2], gz0, gz1)) << 2)) >>> 0) * 2097152 + r;
+    }
+    keys.sort();
+    const stack = new Int32Array(256);
+    for (let g = 0; g < n; g += RAY_GROUP) {
+      const ge = Math.min(n, g + RAY_GROUP);
+      let x0 = Infinity,
+        y0 = Infinity,
+        z0 = Infinity,
+        x1 = -Infinity,
+        y1 = -Infinity,
+        z1 = -Infinity;
+      for (let r = g; r < ge; r++) {
+        const i = list[keys[r] % 2097152] * 3;
+        for (let e = 0; e < 2; e++) {
+          const x = e ? P[i] - N[i] * limit : P[i],
+            y = e ? P[i + 1] - N[i + 1] * limit : P[i + 1],
+            z = e ? P[i + 2] - N[i + 2] * limit : P[i + 2];
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+          if (y < y0) y0 = y;
+          if (y > y1) y1 = y;
+          if (z < z0) z0 = z;
+          if (z > z1) z1 = z;
+        }
+      }
+      x0 -= margin;
+      y0 -= margin;
+      z0 -= margin;
+      x1 += margin;
+      y1 += margin;
+      z1 += margin;
+      // Nodes near the group, in walk order (right child first). A NaN anywhere keeps the node (comparisons with
+      // NaN are false), so a malformed ray only loses the shortcut, never a hit.
+      let roots = 0,
+        top = 0;
+      stack[top++] = 0;
+      while (top) {
+        const node = stack[--top],
+          b6 = node * 6;
+        if (box[b6 + 3] < x0 || box[b6] > x1 || box[b6 + 4] < y0 || box[b6 + 1] > y1 || box[b6 + 5] < z0 || box[b6 + 2] > z1) continue;
+        if (left[node] >= 0 && Math.max(box[b6 + 3] - box[b6], box[b6 + 4] - box[b6 + 1], box[b6 + 5] - box[b6 + 2]) > size) {
+          // The tree is at most about 2 log2(faces) deep, far below this stack's size.
+          stack[top++] = left[node];
+          stack[top++] = right[node];
+          continue;
+        }
+        if (roots === groupRoots.length) {
+          const bigger = new Int32Array(roots * 2);
+          bigger.set(groupRoots);
+          groupRoots = bigger;
+        }
+        groupRoots[roots++] = node;
+      }
+      for (let r = g; r < ge; r++) {
+        const pi = list[keys[r] % 2097152],
+          i = pi * 3;
+        out[pi] = traceRay(t, groupRoots, roots, P[i], P[i + 1], P[i + 2], -N[i], -N[i + 1], -N[i + 2], limit);
+      }
+      if (onGroup) onGroup(ge);
+    }
   }
   // Sculpted templates (fabric folds, wrinkles) have small steep patches in the middle of the outer surface. Treated as
   // openings they got the 1.2 mm keep-out band, which bit ragged holes into artwork over them. A patch of non-outer faces
@@ -840,7 +1150,7 @@ globalThis.CustomTemplate = (() => {
   // the textured-template handling still sees their walls.
   function keepSmallFolds(P, I, outer) {
     const faces = I.length / 3,
-      first = new Map(),
+      first = pairTable(faces * 2),
       parent = new Int32Array(faces).map((_, i) => i),
       nearBottom = new Set(),
       box = new Map();
@@ -857,9 +1167,8 @@ globalThis.CustomTemplate = (() => {
       for (let e = 0; e < 3; e++) {
         const a = I[f * 3 + e],
           b = I[f * 3 + ((e + 1) % 3)],
-          key = a < b ? a * 4294967296 + b : b * 4294967296 + a,
-          o = first.get(key);
-        if (o === undefined) first.set(key, f);
+          o = first.get(a, b);
+        if (o < 0) first.set(a, b, f);
         else pairs.push(f, o);
       }
     for (let k = 0; k < pairs.length; k += 2) {
@@ -1811,9 +2120,8 @@ globalThis.CustomTemplate = (() => {
         return Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
       };
     for (let pass = 0; pass < 24; pass++) {
-      const split = new Map(),
-        key = (a, b) => (a < b ? a * 4294967296 + b : b * 4294967296 + a);
-      const nf = tris.length / 3;
+      const nf = tris.length / 3,
+        split = pairTable(Math.max(1024, nf >> 2));
       for (let f = 0; f < nf; f++) {
         if (!tags[f] || (minArea && triArea(f) < minArea)) continue;
         let longest = s2,
@@ -1829,12 +2137,11 @@ globalThis.CustomTemplate = (() => {
         }
         if (edge < 0) continue;
         const a = tris[f * 3 + edge],
-          b = tris[f * 3 + ((edge + 1) % 3)],
-          k = key(a, b);
-        if (split.has(k)) continue;
+          b = tris[f * 3 + ((edge + 1) % 3)];
+        if (split.get(a, b) >= 0) continue;
         grow(nPts + 1);
         const m = nPts++;
-        split.set(k, m);
+        split.set(a, b, m);
         for (let x = 0; x < 3; x++) {
           P[m * 3 + x] = (P[a * 3 + x] + P[b * 3 + x]) / 2;
           N[m * 3 + x] = N[a * 3 + x] + N[b * 3 + x];
@@ -1844,17 +2151,30 @@ globalThis.CustomTemplate = (() => {
       }
       if (!split.size) break;
       if (nPts > maxPoints) throw fail('Template detail is too high for spacing ' + spacing.toFixed(2) + ' mm.', 'DETAIL');
-      const next = [],
-        nextTags = [];
+      // Each face becomes 1 to 4 faces; sized up front (one lookup pass) so the output is written straight into typed arrays.
+      const mids = new Int32Array(nf * 3);
+      let total = 0;
       for (let f = 0; f < nf; f++) {
         const a = tris[f * 3],
           b = tris[f * 3 + 1],
           c = tris[f * 3 + 2],
-          ab = split.get(key(a, b)),
-          bc = split.get(key(b, c)),
-          ca = split.get(key(c, a)),
+          ab = (mids[f * 3] = split.get(a, b)),
+          bc = (mids[f * 3 + 1] = split.get(b, c)),
+          ca = (mids[f * 3 + 2] = split.get(c, a));
+        total += 1 + (ab >= 0) + (bc >= 0) + (ca >= 0);
+      }
+      const next = new Uint32Array(total * 3),
+        nextTags = new Uint8Array(total);
+      let w = 0;
+      for (let f = 0; f < nf; f++) {
+        const a = tris[f * 3],
+          b = tris[f * 3 + 1],
+          c = tris[f * 3 + 2],
+          ab = mids[f * 3],
+          bc = mids[f * 3 + 1],
+          ca = mids[f * 3 + 2],
           t = tags[f];
-        const bits = (ab !== undefined ? 1 : 0) + (bc !== undefined ? 2 : 0) + (ca !== undefined ? 4 : 0);
+        const bits = (ab >= 0 ? 1 : 0) + (bc >= 0 ? 2 : 0) + (ca >= 0 ? 4 : 0);
         let out;
         switch (bits) {
           case 0:
@@ -1882,11 +2202,12 @@ globalThis.CustomTemplate = (() => {
             out = [a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca];
             break;
         }
-        for (let i = 0; i < out.length; i++) next.push(out[i]);
-        for (let i = 0; i < out.length / 3; i++) nextTags.push(t);
+        for (let i = 0; i < out.length; i++) next[w * 3 + i] = out[i];
+        for (let i = 0; i < out.length / 3; i++) nextTags[w + i] = t;
+        w += out.length / 3;
       }
-      tris = Uint32Array.from(next);
-      tags = Uint8Array.from(nextTags);
+      tris = next;
+      tags = nextTags;
       onProgress('Refining surface: ' + nPts.toLocaleString() + ' vertices');
     }
     onProgress('Smoothing triangle shapes');
@@ -1984,15 +2305,32 @@ globalThis.CustomTemplate = (() => {
       chart = base.chart || profile(base);
     let outerCount = 0,
       thin = 0;
+    const rayPoints = [];
     for (let i = 0; i < nPts; i++) {
       uv[i] = SleeveTemplateArc(chart, Math.atan2(P[i * 3 + 2], P[i * 3]));
-      if (membership[i] === 1 && distance[i] > 0.001) {
-        outerCount++;
-        const t = rayNearest(tree, P[i * 3], P[i * 3 + 1], P[i * 3 + 2], -N[i * 3], -N[i * 3 + 1], -N[i * 3 + 2], rayLimit);
-        thickness[i] = t;
-        if (!(t >= 1.6)) thin++;
+      if (membership[i] === 1 && distance[i] > 0.001) rayPoints.push(i);
+    }
+    outerCount = rayPoints.length;
+    const rayEvery = Math.max(1, Math.round(outerCount / 10));
+    let rayNext = rayEvery;
+    const rayProgress = (done) => {
+      if (done < rayNext) return;
+      rayNext = done + rayEvery;
+      onProgress('Measuring wall thickness: ' + Math.round((done / outerCount) * 100) + '%');
+    };
+    // Full-precision results first: the thin-wall count uses them, as before, not the stored 32-bit values.
+    const wall = new Float64Array(nPts);
+    if (Number.isFinite(rayLimit)) rayGroups(tree, P, N, rayPoints, rayLimit, wall, rayProgress);
+    else
+      for (let r = 0; r < outerCount; r++) {
+        const i = rayPoints[r];
+        wall[i] = rayNearest(tree, P[i * 3], P[i * 3 + 1], P[i * 3 + 2], -N[i * 3], -N[i * 3 + 1], -N[i * 3 + 2], rayLimit);
+        rayProgress(r + 1);
       }
-      if (i && i % 100000 === 0) onProgress('Measuring wall thickness: ' + Math.round((i / nPts) * 100) + '%');
+    for (let r = 0; r < outerCount; r++) {
+      const i = rayPoints[r];
+      thickness[i] = wall[i];
+      if (!(wall[i] >= 1.6)) thin++;
     }
     return {
       positions: Float32Array.from(P.subarray(0, nPts * 3)),
@@ -2022,7 +2360,12 @@ globalThis.CustomTemplate = (() => {
     PAD_KEEP_OUT = 1.2,
     PAD_EMBED = 0.3,
     PAD_MAX_POINTS = 600000;
-  // Separable sliding filters on a cols×rows grid; columns wrap around the sleeve, rows are clamped.
+  // Box filter over the texture grid: a window of 2k + 1 cells across (wrapping around the template) and then
+  // 2k + 1 rows down (clipped at the ends). 'max' and 'min' use the van Herk / Gil-Werman running method (about
+  // three comparisons per cell whatever the window size); Math.max and Math.min give the same value whatever order
+  // they see the window's cells in, so the result is the same as comparing every cell of every window. 'mean'
+  // keeps its left-to-right sum per window (a running sum would round differently) but reads a padded copy of the
+  // row instead of working out a wrapped index for every term.
   function gridFilter(src, cols, rows, radius, op) {
     const k = Math.max(0, Math.round(radius / TEXTURE_CELL)),
       tmp = new Float32Array(src.length),
@@ -2031,28 +2374,57 @@ globalThis.CustomTemplate = (() => {
       out.set(src);
       return out;
     }
-    const pick = op === 'max' ? Math.max : op === 'min' ? Math.min : null;
-    for (let y = 0; y < rows; y++)
-      for (let x = 0; x < cols; x++) {
-        let v = pick ? src[y * cols + x] : 0;
-        for (let d = -k; d <= k; d++) {
-          const s = src[y * cols + ((((x + d) % cols) + cols) % cols)];
-          v = pick ? pick(v, s) : v + s;
+    const w = 2 * k + 1,
+      len = Math.max(cols, rows) + 2 * k,
+      line = new Float64Array(len),
+      pre = new Float64Array(len),
+      suf = new Float64Array(len);
+    if (op === 'max' || op === 'min') {
+      const pick = op === 'max' ? Math.max : Math.min,
+        pad = op === 'max' ? -Infinity : Infinity;
+      // Running max/min of every w-wide window of line[0 .. n): window i covers line[i .. i + w).
+      const windows = (n, put) => {
+        for (let b = 0; b < n; b += w) {
+          const e = Math.min(n, b + w);
+          pre[b] = line[b];
+          for (let i = b + 1; i < e; i++) pre[i] = pick(pre[i - 1], line[i]);
+          suf[e - 1] = line[e - 1];
+          for (let i = e - 2; i >= b; i--) suf[i] = pick(suf[i + 1], line[i]);
         }
-        tmp[y * cols + x] = pick ? v : v / (2 * k + 1);
+        for (let i = 0; i + w <= n; i++) put(i, pick(suf[i], pre[i + w - 1]));
+      };
+      for (let y = 0; y < rows; y++) {
+        const row = y * cols;
+        for (let i = 0; i < cols + 2 * k; i++) line[i] = src[row + ((((i - k) % cols) + cols) % cols)];
+        windows(cols + 2 * k, (x, v) => (tmp[row + x] = v));
       }
+      for (let x = 0; x < cols; x++) {
+        for (let i = 0; i < rows + 2 * k; i++) {
+          const yy = i - k;
+          line[i] = yy < 0 || yy >= rows ? pad : tmp[yy * cols + x];
+        }
+        windows(rows + 2 * k, (y, v) => (out[y * cols + x] = v));
+      }
+      return out;
+    }
+    for (let y = 0; y < rows; y++) {
+      const row = y * cols;
+      for (let i = 0; i < cols + 2 * k; i++) line[i] = src[row + ((((i - k) % cols) + cols) % cols)];
+      for (let x = 0; x < cols; x++) {
+        let v = 0;
+        for (let i = x, e = x + w; i < e; i++) v = v + line[i];
+        tmp[row + x] = v / w;
+      }
+    }
     for (let y = 0; y < rows; y++)
       for (let x = 0; x < cols; x++) {
-        let v = pick ? tmp[y * cols + x] : 0,
+        let v = 0,
           n = 0;
-        for (let d = -k; d <= k; d++) {
-          const yy = y + d;
-          if (yy < 0 || yy >= rows) continue;
-          const s = tmp[yy * cols + x];
-          v = pick ? pick(v, s) : v + s;
+        for (let yy = Math.max(0, y - k), e = Math.min(rows - 1, y + k); yy <= e; yy++) {
+          v = v + tmp[yy * cols + x];
           n++;
         }
-        out[y * cols + x] = pick ? v : v / n;
+        out[y * cols + x] = v / n;
       }
     return out;
   }
@@ -2437,6 +2809,8 @@ globalThis.CustomTemplate = (() => {
     return issues;
   }
   return {
+    // For thickness-rays-tests.mjs only: pins the thickness rays and texture filters to the earlier code.
+    _internal: { buildBVH, rayNearest, rayGroups, gridFilter },
     MAX_BYTES,
     MAX_TRIANGLES,
     DISPLAY_TRIANGLES,

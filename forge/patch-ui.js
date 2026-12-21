@@ -10,7 +10,10 @@
   const field = typeof $ === 'function' && $('textBackingField');
   if (!field || typeof PatchBacking === 'undefined') return;
   const PB = PatchBacking;
-  const slot = (n) => '<span class="sh-slot" data-icon-slot="' + n + '" aria-hidden="true">' + n + '</span>';
+  // Shape icons come from icons.js; the slot numbers stay so a custom set can replace them (docs/STUDIO-LAYOUT.md).
+  const SHAPE_ICONS = { 44: 'patchOutline', 45: 'patchRect', 46: 'patchRounded', 47: 'patchCircle', 48: 'patchOval', 49: 'patchShield' };
+  const slot = (n) =>
+    '<span class="sh-slot" data-icon-slot="' + n + '" aria-hidden="true">' + ((globalThis.CaviotIcons || {})[SHAPE_ICONS[n]] || '') + '</span>';
   const mm = (v, d = 1) => (Math.round(v * 10 ** d) / 10 ** d).toFixed(d) + ' mm';
   const store = {
     get(k) {

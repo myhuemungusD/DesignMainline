@@ -69,15 +69,17 @@ function flushPlacementPointer(){if(placementFrame!==null)cancelAnimationFrame(p
 
 let placementAtlasEntries=[],placementAtlasKey='';
 function updateOtherLayerAtlas(){
+ // Only showPlacementPreview calls this, after it has the placement mesh; stop quietly if there is none.
+ if(!placementMesh||!templateBase)return;
  const layers=designLayers.flat().filter(s=>s.image&&s!==designSides[activeDesignSide]);
  const entries=layers.map(slot=>({slot,built:sideRaster(slot,512),cache:slot.cache}));
  const key=JSON.stringify(layers.map(s=>[s.id,s.designAngle,s.designY,s.designWidth,s.designHeight,s.designRotation]));
  placementUniforms.otherEnabled.value=layers.length?1:0;placementUniforms.otherSize.value.set(placementMesh.userData.chart.perimeter,templateBase.height);
- if(key===placementAtlasKey&&entries.length===placementAtlasEntries.length&&entries.every((e,i)=>e.cache===placementAtlasEntries[i].cache))return;
+ if(key===placementAtlasKey&&entries.length===placementAtlasEntries.length&&entries.every((e,i)=>e.cache===placementAtlasEntries[i].cache&&e.built))return;
  placementAtlasEntries=entries;placementAtlasKey=key;
- const canvas=document.createElement('canvas');canvas.width=2048;canvas.height=1024;const ctx=canvas.getContext('2d');ctx.fillStyle='black';ctx.fillRect(0,0,canvas.width,canvas.height);const chart=placementMesh.userData.chart;
+ const canvas=document.createElement('canvas');canvas.width=2048;canvas.height=1024;const ctx=canvas.getContext('2d');if(!ctx){placementAtlasKey='';return}ctx.fillStyle='black';ctx.fillRect(0,0,canvas.width,canvas.height);const chart=placementMesh.userData.chart;
  ctx.scale(canvas.width/chart.perimeter,canvas.height/templateBase.height);
- for(const {slot,built}of entries){if(!slot.cache.atlasCanvas){const c=document.createElement('canvas');c.width=built.cols;c.height=built.rows;const context=c.getContext('2d'),pixels=context.createImageData(c.width,c.height);for(let i=0;i<built.hm.length;i++){pixels.data[i*4]=pixels.data[i*4+1]=pixels.data[i*4+2]=255;pixels.data[i*4+3]=Math.round(Math.max(0,Math.min(1,built.hm[i]))*255);}context.putImageData(pixels,0,0);slot.cache.atlasCanvas=c;}
+ for(const {slot,built}of entries){if(!built&&!slot.cache.atlasCanvas)continue;if(!slot.cache.atlasCanvas){const c=document.createElement('canvas');c.width=built.cols;c.height=built.rows;const context=c.getContext('2d');if(!context)continue;const pixels=context.createImageData(c.width,c.height);for(let i=0;i<built.hm.length;i++){pixels.data[i*4]=pixels.data[i*4+1]=pixels.data[i*4+2]=255;pixels.data[i*4+3]=Math.round(Math.max(0,Math.min(1,built.hm[i]))*255);}context.putImageData(pixels,0,0);slot.cache.atlasCanvas=c;}
   const center=SleeveTemplate.arcAt(chart,(slot.designAngle||0)*Math.PI/180+Math.PI/2);for(const shift of [-chart.perimeter,0,chart.perimeter]){ctx.save();ctx.translate(center+shift,templateBase.height-slot.designY);ctx.rotate(slot.designRotation*Math.PI/180);ctx.scale(-1,1);ctx.drawImage(slot.cache.atlasCanvas,-slot.designWidth/2,-slot.designHeight/2,slot.designWidth,slot.designHeight);ctx.restore();}
  }
  placementOtherTexture.image=canvas;placementOtherTexture.needsUpdate=true;

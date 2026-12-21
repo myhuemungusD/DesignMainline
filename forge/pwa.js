@@ -21,8 +21,9 @@ const CaviotPWA=(()=>{
   banner.innerHTML='<span>A new version of Caviot Studio is ready.</span><button type="button" class="btn btn-primary btn-sm" data-update="now">Reload</button><button type="button" class="btn btn-ghost btn-sm" data-update="later">Later</button>';
   document.body.appendChild(banner);
   banner.addEventListener('click',e=>{const act=e.target.closest('[data-update]')?.dataset.update;if(!act)return;
+    {const msg=banner.querySelector('span');if(msg&&msg.dataset.busy){msg.textContent='A new version of Caviot Studio is ready.';delete msg.dataset.busy}}
     if(act==='later'){banner.hidden=true;return}
-    if(typeof exportBusy!=='undefined'&&exportBusy){toast('Finish the export first, then reload.','error');return}
+    if(typeof exportBusy!=='undefined'&&exportBusy){const msg=banner.querySelector('span');if(msg){msg.textContent='Finish the export first, then press Reload.';msg.dataset.busy='1'}return}
     banner.hidden=true;state.waiting?.postMessage({type:'SKIP_WAITING'});});
   const offer=worker=>{state.waiting=worker;if(navigator.serviceWorker.controller)banner.hidden=false;};
   const track=reg=>{

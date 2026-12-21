@@ -263,6 +263,94 @@ function clearFontNote() {
   if (note && note.textContent) note.textContent = '';
 }
 
+// ---------- Inline notes ----------
+// Problems the user can fix (a wrong file type, a photo that is too big, an export still running, a template that did not
+// load) show as a small grey note beside the control they are about, the same quiet style as the font note, instead of
+// a red popup. A note is a polite live region, so screen readers announce it. It clears by itself on the user's next action
+// (a click, a key, a picked file, a drop or a paste), so it never lingers once the problem is dealt with. Only one note
+// shows at a time. Each slot lists where its note may sit, first visible spot wins; if none is on screen (a closed phone
+// sheet, a hidden panel) the note goes to the "bar" note under the top bar, and only without that to a popup, so a
+// message is never lost.
+const NOTE_SLOTS = {
+  image: ['#emptyStartNotes', '#uploadBtn'],
+  layers: ['#designSidesPanel .design-side-buttons'],
+  photo: ['#photoPanel .pill-toggle'],
+  model: ['.phone-own-sleeve', '#templateChoice'],
+  clean: [{ sel: '#bgPick', parent: true }],
+  trim: [{ sel: '#silhouette', parent: true }],
+  previewPicture: ['#savePreviewImage'],
+  resume: ['#phoneStartExtra'],
+  ready: ['#fileReadyHelp'],
+};
+const noteEls = {};
+let barNoteEl = null;
+// On screen means it has a size and sits inside the window: a closed phone sheet is slid off screen, not hidden.
+function onScreen(el) {
+  if (!el.getClientRects().length) return false;
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+}
+function noteHost(slot) {
+  for (const spec of NOTE_SLOTS[slot] || []) {
+    const sel = typeof spec === 'string' ? spec : spec.sel;
+    const anchor = document.querySelector(sel);
+    if (anchor && onScreen(anchor)) return spec.parent ? anchor.parentElement : anchor;
+  }
+  return null;
+}
+function makeNote(extra) {
+  const note = document.createElement('p');
+  note.className = 'font-note inline-note' + (extra ? ' ' + extra : '');
+  note.setAttribute('role', 'status');
+  note.setAttribute('aria-live', 'polite');
+  note.setAttribute('aria-atomic', 'true');
+  return note;
+}
+function clearQuietNotes() {
+  for (const note of [...Object.values(noteEls), barNoteEl]) if (note && note.textContent) note.textContent = '';
+}
+function quietNote(slot, msg) {
+  const text = String(msg || '').trim();
+  if (!text) return false;
+  if (typeof document === 'undefined' || !document.body) return false;
+  clearQuietNotes();
+  const host = slot === 'bar' ? null : noteHost(slot);
+  let note;
+  if (host) {
+    note = noteEls[slot];
+    if (!note || note.previousElementSibling !== host) {
+      if (note) note.remove();
+      note = noteEls[slot] = makeNote();
+      host.after(note);
+    }
+  } else {
+    // Fixed under the top bar: it overlays instead of pushing the page, so nothing jumps.
+    note = barNoteEl;
+    if (!note || !note.isConnected) {
+      note = barNoteEl = makeNote('bar-note');
+      document.body.appendChild(note);
+    }
+    const bar = document.querySelector('.topbar');
+    const rect = bar ? bar.getBoundingClientRect() : null;
+    note.style.top = (rect && rect.bottom > 0 ? Math.round(rect.bottom) + 6 : 56) + 'px';
+  }
+  // Clear first so the same message twice in a row is announced again.
+  note.textContent = '';
+  note.textContent = text;
+  // The phone mirrors status errors over the canvas; do not show the same words twice.
+  const mirror = document.querySelector('.phone-status');
+  if (mirror && mirror.textContent === text) mirror.classList.remove('show');
+  return true;
+}
+// The user's next action clears the note. Real user events only (isTrusted), so code that nudges a control never does.
+// Capture phase: it runs before the control's own handler, which may show a fresh note for the new problem.
+if (typeof document !== 'undefined') {
+  const quiet = (e) => {
+    if (e.isTrusted && !(e.type === 'keydown' && (e.key === 'Tab' || e.key === 'Shift' || e.key === 'Control' || e.key === 'Meta' || e.key === 'Alt'))) clearQuietNotes();
+  };
+  for (const type of ['pointerdown', 'keydown', 'change', 'input', 'drop', 'paste']) document.addEventListener(type, quiet, true);
+}
+
 // ---------- Settings persistence ----------
 function collectSettings() {
   return {

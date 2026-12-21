@@ -22,7 +22,7 @@ function loadBottomLogo(){
   return bottomMaskLoad??=(async()=>{
     try{
       const img=await new Promise((resolve,reject)=>{const i=new Image();i.onload=()=>resolve(i);i.onerror=()=>reject(Error('Could not load the bottom logo.'));i.src=BOTTOM_LOGO.src;});
-      const canvas=document.createElement('canvas');canvas.width=img.width;canvas.height=img.height;const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(img,0,0);const data=ctx.getImageData(0,0,canvas.width,canvas.height).data;let x0=img.width,y0=img.height,x1=0,y1=0;
+      const canvas=document.createElement('canvas');canvas.width=img.width;canvas.height=img.height;const ctx=canvas.getContext('2d',{willReadFrequently:true});if(!ctx)throw Error('Not enough memory to load the bottom logo.');ctx.drawImage(img,0,0);const data=ctx.getImageData(0,0,canvas.width,canvas.height).data;let x0=img.width,y0=img.height,x1=0,y1=0;
       for(let y=0;y<img.height;y++)for(let x=0;x<img.width;x++){const i=(y*img.width+x)*4;if(Math.min(data[i],data[i+1],data[i+2])<180){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);}}
       x0=Math.max(0,x0-4);y0=Math.max(0,y0-4);x1=Math.min(img.width-1,x1+4);y1=Math.min(img.height-1,y1+4);
       const cols=1024,rows=Math.round(cols*(y1-y0+1)/(x1-x0+1));canvas.width=cols;canvas.height=rows;ctx.imageSmoothingQuality='high';ctx.drawImage(img,x0,y0,x1-x0+1,y1-y0+1,0,0,cols,rows);

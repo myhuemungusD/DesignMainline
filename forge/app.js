@@ -341,15 +341,17 @@ function bindUI() {
       const rect = els.heightmapCanvas.getBoundingClientRect();
       const x = Math.floor((e.clientX - rect.left) / rect.width * els.heightmapCanvas.width);
       const y = Math.floor((e.clientY - rect.top) / rect.height * els.heightmapCanvas.height);
-      // sample from source image for real color
-      const sc = document.createElement('canvas');
-      sc.width = AppState.image.width;
-      sc.height = AppState.image.height;
-      const sctx = sc.getContext('2d');
-      sctx.drawImage(AppState.image, 0, 0);
-      const sx = Math.floor(x / els.heightmapCanvas.width * sc.width);
-      const sy = Math.floor(y / els.heightmapCanvas.height * sc.height);
-      const sp = sctx.getImageData(sx, sy, 1, 1).data;
+      // Sample the source image for the real colour: copy just that one pixel (1:1, so it is the same value) instead of
+      // the whole picture, which on a 24-megapixel photo meant a 96 MB canvas per click and could fail on a phone.
+      const img = AppState.image, sc = document.createElement('canvas');
+      sc.width = 1;
+      sc.height = 1;
+      const sctx = sc.getContext('2d', { willReadFrequently: true });
+      if (!sctx) { AppState.pickingBg = false; return; }
+      const sx = Math.min(img.width - 1, Math.max(0, Math.floor(x / els.heightmapCanvas.width * img.width)));
+      const sy = Math.min(img.height - 1, Math.max(0, Math.floor(y / els.heightmapCanvas.height * img.height)));
+      sctx.drawImage(img, sx, sy, 1, 1, 0, 0, 1, 1);
+      const sp = sctx.getImageData(0, 0, 1, 1).data;
       AppState.bgR = sp[0]; AppState.bgG = sp[1]; AppState.bgB = sp[2];
       AppState.pickingBg = false;
       updateBgSwatch();

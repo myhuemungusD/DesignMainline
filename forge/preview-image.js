@@ -65,6 +65,7 @@ globalThis.CaviotPreviewImage = (() => {
     out.width = source.width;
     out.height = source.height;
     const g = out.getContext('2d');
+    if (!g) return null;
     g.fillStyle = backgroundColour();
     g.fillRect(0, 0, out.width, out.height);
     g.drawImage(source, 0, 0);
@@ -78,7 +79,7 @@ globalThis.CaviotPreviewImage = (() => {
   async function save() {
     const out = compose();
     if (!out) {
-      toast('The 3D preview is not ready yet.', 'error');
+      quietNote('previewPicture', 'The 3D preview is not ready yet.');
       return false;
     }
     const blob = await new Promise((resolve) => out.toBlob(resolve, 'image/png'));

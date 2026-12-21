@@ -3,7 +3,7 @@
    here to a binary STL first, so the rest of the pipeline (limits, watertight checks, project
    embedding) is exactly the STL path. Unsupported files are refused with a plain message. */
 globalThis.TemplateFormats=(()=>{
-  const MAX_BYTES=100*1024*1024,MAX_TRIANGLES=2000000;
+  const MAX_BYTES=100*1024*1024,MAX_TRIANGLES=2000000,MAX_UNPACKED=512*1024*1024;
   const fail=(message,code='UNSUPPORTED')=>{const e=Error(message);e.code=code;return e};
   const SUPPORTED='STL, OBJ or 3MF';
   const extOf=name=>{const m=/\.([a-z0-9]+)$/i.exec(String(name||''));return m?m[1].toLowerCase():''};
@@ -74,7 +74,14 @@ globalThis.TemplateFormats=(()=>{
   function mul(a,b){const r=new Array(12);for(let i=0;i<3;i++)for(let j=0;j<3;j++)r[i*3+j]=a[i*3]*b[j]+a[i*3+1]*b[3+j]+a[i*3+2]*b[6+j];for(let j=0;j<3;j++)r[9+j]=a[9]*b[j]+a[10]*b[3+j]+a[11]*b[6+j]+b[9+j];return r}
   function threeMfToSTL(buffer){
     const fflate=globalThis.fflate;if(!fflate?.unzipSync)throw fail('The 3MF reader did not load. Reload the page and try again.','BAD_FORMAT');
-    let files;try{files=fflate.unzipSync(asBytes(buffer),{filter:f=>/\.model$/i.test(f.name)||/_rels\/\.rels$/i.test(f.name)})}catch(e){throw fail('This 3MF file is damaged and cannot be unzipped.','BAD_FORMAT')}
+    // Zip bomb guard (as fflate's own docs suggest): unzipSync allocates each file at the size the zip declares, so a
+    // small 3MF could ask for gigabytes and freeze or crash the tab. The parts read here may unpack to MAX_UNPACKED in
+    // total; a real model that large has far more triangles than MAX_TRIANGLES (256 bytes of XML per triangle), so it
+    // gets the triangle-limit message. A file that declares less than it holds is cut at the declared size.
+    let files,unpacked=0;const tooLarge=()=>fail('The model has more than '+MAX_TRIANGLES.toLocaleString()+' triangles. Decimate it first.','TOO_LARGE');
+    try{files=fflate.unzipSync(asBytes(buffer),{filter:f=>{if(!/\.model$/i.test(f.name)&&!/_rels\/\.rels$/i.test(f.name))return false;unpacked+=Math.max(0,+f.originalSize||0);return unpacked<=MAX_UNPACKED}})}
+    catch(e){if(unpacked>MAX_UNPACKED)throw tooLarge();throw fail('This 3MF file is damaged and cannot be unzipped.','BAD_FORMAT')}
+    if(unpacked>MAX_UNPACKED)throw tooLarge();
     const dec=new TextDecoder(),names=Object.keys(files).filter(n=>/\.model$/i.test(n));if(!names.length)throw fail('This 3MF package has no 3D model inside.','BAD_FORMAT');
     const rels=Object.keys(files).find(n=>/^_rels\/\.rels$/i.test(n));let root=null;
     if(rels){const m=/Target\s*=\s*"\/?([^"]+\.model)"/i.exec(dec.decode(files[rels]));if(m)root=names.find(n=>n.toLowerCase()===m[1].toLowerCase())}
@@ -109,6 +116,6 @@ globalThis.TemplateFormats=(()=>{
     if(format==='stl')return{buffer:bytes.buffer.byteLength===bytes.byteLength?bytes.buffer:new Uint8Array(bytes).buffer,format,name:base};
     return{buffer:format==='obj'?objToSTL(bytes):threeMfToSTL(bytes),format,name:base};
   }
-  return{MAX_BYTES,detect,toSTL,objToSTL,threeMfToSTL,extOf,ACCEPT:'.stl,.obj,.3mf,model/stl,model/obj,model/3mf,application/sla,application/vnd.ms-pki.stl,application/vnd.ms-package.3dmanufacturing-3dmodel+xml'};
+  return{MAX_BYTES,MAX_UNPACKED,detect,toSTL,objToSTL,threeMfToSTL,extOf,ACCEPT:'.stl,.obj,.3mf,model/stl,model/obj,model/3mf,application/sla,application/vnd.ms-pki.stl,application/vnd.ms-package.3dmanufacturing-3dmodel+xml'};
 })();
 if(typeof module!=='undefined')module.exports=globalThis.TemplateFormats;

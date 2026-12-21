@@ -106,7 +106,10 @@ globalThis.showFileReady=function(blob,filename){
  // Share comes first (AirDrop, Files, slicer apps); without it, Download is the main action.
  shareBtn.hidden=!canShare;downloadBtn.classList.toggle('btn-primary',!canShare);downloadBtn.classList.toggle('btn-ghost',canShare);
  ready.querySelector('[data-act="open"]').hidden=!D.iOS;
- ready.querySelector('#fileReadyHelp').textContent=D.iOS?'Share can send the file to Files, AirDrop or a slicer app. In Safari, Download saves to the Files app (Downloads).':'Share can send the file to another app. Download saves it to this device\u2019s Downloads.';
+ // The help line only names the buttons that are shown (Share is hidden where the browser cannot share files).
+ const shareHelp=canShare?(D.iOS?'Share can send the file to Files, AirDrop or a slicer app. ':'Share can send the file to another app. '):'';
+ const downloadHelp=D.iOS?'In Safari, Download saves to the Files app (Downloads).':'Download saves it to this device\u2019s Downloads.';
+ ready.querySelector('#fileReadyHelp').textContent=shareHelp+downloadHelp;
  if(!ready.open)ready.showModal();
 };
 ready.addEventListener('click',async e=>{const act=e.target.closest('[data-act]')?.dataset.act;if(!act||!readyFile)return;const {blob,filename}=readyFile;
@@ -114,7 +117,7 @@ ready.addEventListener('click',async e=>{const act=e.target.closest('[data-act]'
  if(act==='download'){saveBlobWithAnchor(blob,filename);return}
  if(act==='open'){readyUrl=readyUrl||URL.createObjectURL(blob);if(!window.open(readyUrl,'_blank'))location.assign(readyUrl);return}
  if(act==='share'){let file=new File([blob],filename,{type:blob.type||mimeFor(filename)});try{if(!navigator.canShare({files:[file]}))file=new File([blob],filename,{type:'application/octet-stream'});}catch{}
-  try{await navigator.share({files:[file],title:filename});ready.close();}catch(error){if(error?.name!=='AbortError'){toast('Sharing is not available here. Use Download instead.','error');}}}
+  try{await navigator.share({files:[file],title:filename});ready.close();}catch(error){if(error?.name!=='AbortError'){quietNote('ready','Sharing is not available here. Use Download instead.');}}}
 });
 ready.addEventListener('close',()=>{readyFile=null;if(readyUrl){const u=readyUrl;readyUrl=null;setTimeout(()=>URL.revokeObjectURL(u),60000);}});
 
@@ -131,7 +134,7 @@ let statusTimer=null;const source=$('templateStatus');
 // Only progress, results and problems show over the canvas; routine notes ("Designs follow the sleeve surface…",
 // "ready", positioning hints) stay in the sheet so the jargon does not cover the sleeve.
 const statusWorthy=(text,error)=>error||exportBusy||/loading|preparing|forming export|export|repair|could not|failed|cannot|too large|no relief|stopped/i.test(text);
-if(source)new MutationObserver(()=>{if(!isPhone()||settingsAreOpen())return;const text=source.textContent.trim();if(!text)return;if(!statusWorthy(text,source.classList.contains('error')))return;status.textContent=text;status.classList.toggle('error',source.classList.contains('error')||source.dataset.error==='true');status.classList.add('show');clearTimeout(statusTimer);statusTimer=setTimeout(()=>status.classList.remove('show'),exportBusy?15000:3500);}).observe(source,{childList:true,characterData:true,subtree:true});
+if(source)new MutationObserver(()=>{if(!isPhone()||settingsAreOpen())return;const text=source.textContent.trim();if(!text)return;if(!statusWorthy(text,source.classList.contains('error')))return;if(document.querySelector('.bar-note')?.textContent===text)return;status.textContent=text;status.classList.toggle('error',source.classList.contains('error')||source.dataset.error==='true');status.classList.add('show');clearTimeout(statusTimer);statusTimer=setTimeout(()=>status.classList.remove('show'),exportBusy?15000:3500);}).observe(source,{childList:true,characterData:true,subtree:true});
 const phoneQuery=matchMedia(D.PHONE_QUERY);(phoneQuery.addEventListener?phoneQuery.addEventListener('change',placeRepair):phoneQuery.addListener(placeRepair));placeRepair();
 if(D.detected==='light'&&document.readyState!=='loading')applyTier();
 })();

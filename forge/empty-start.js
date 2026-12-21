@@ -3,7 +3,8 @@
 // Uploads are prepared and imported STLs are repaired without an extra prompt.
 // There is no shape to choose: the app decides. With an imported STL, the design goes onto the model. Without one,
 // a logo or typed text exports as a printable piece on its own (the flat relief, with an optional backing).
-// The sample STLs in dist/samples stay available to tests through CaviotEmptyStart.choose(id); there is no shape list.
+// The start card also offers a head start: finished example designs (dist/examples, made by scripts/make-examples.mjs
+// and opened like any project file) and the sample models in dist/samples.
 // Personal mode (serve.mjs --personal, used only by the CI browser tests now) keeps the old built-in sleeve and controls.
 const CaviotEmptyStart = (() => {
   const labels = typeof CaviotLabels !== 'undefined' ? CaviotLabels : { native: false, builtinSleeve: true, template: 'Built-in model' };
@@ -16,6 +17,12 @@ const CaviotEmptyStart = (() => {
     ['coaster', 'Coaster', 'Round, 100 mm'],
     ['keychain', 'Keychain', 'Tag with a ring hole'],
     ['lamp-shade', 'Lamp shade', 'Open cone'],
+  ];
+  const EXAMPLES = [
+    ['name-plate', 'Name plate'],
+    ['patch', 'Patch'],
+    ['keychain-tag', 'Keychain tag'],
+    ['tumbler-logo', 'Tumbler logo'],
   ];
   const svg = (d) => '<svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">' + d + '</svg>';
   const ICONS = {
@@ -44,6 +51,16 @@ const CaviotEmptyStart = (() => {
     '#studioEmpty button{min-height:48px;padding:10px 8px;border-radius:12px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:inherit;font:inherit;font-weight:650;cursor:pointer}' +
     '#studioEmpty button svg{width:22px;height:22px;display:block;margin:0 auto 4px}#studioEmpty button.es-primary{background:var(--accent,#ff6a1a);border-color:transparent;color:#111214}' +
     '#studioEmpty .se-note{margin:10px 0 0;font-size:.92rem}' +
+    '#studioEmpty .se-more h3{margin:14px 0 6px;font-size:12px;font-weight:600;color:var(--t2,#c8c9d1)}' +
+    '#studioEmpty .se-examples{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}' +
+    '#studioEmpty .se-more button{display:flex;flex-direction:column;align-items:center;justify-content:flex-start}' +
+    '#studioEmpty .se-examples button{min-height:0;padding:4px 4px 6px;font-size:12px;font-weight:600;line-height:1.2}' +
+    '#studioEmpty .se-examples img{display:block;width:100%;height:auto;aspect-ratio:4/3;object-fit:cover;margin:0 0 6px;border-radius:8px;background:#101114}' +
+    '#studioEmpty .se-samples{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}' +
+    '#studioEmpty .se-samples button{min-height:52px;padding:8px 2px 6px;font-size:11px;font-weight:600;line-height:1.2}' +
+    '#studioEmpty .se-samples button svg{flex:none;width:20px;height:20px;margin:0 auto 3px}' +
+    '#studioEmpty .se-more button:hover{background:rgba(255,255,255,.1)}#studioEmpty .se-more button:disabled{opacity:.55;cursor:default}' +
+    '#studioEmpty .se-status{min-height:1.4em;margin:8px 0 0;font-size:12px}#studioEmpty .se-status:empty{display:none}' +
     '#quickTools{display:none}#quickTools button{min-height:44px}' +
     '@media (max-width:760px),(max-height:520px) and (pointer:coarse){' +
     '#quickTools{display:flex;position:absolute;top:8px;left:max(8px,env(safe-area-inset-left));right:max(8px,env(safe-area-inset-right));z-index:8;gap:6px}' +
@@ -86,7 +103,25 @@ const CaviotEmptyStart = (() => {
     '<button type="button" id="studioEmptyText">' + ICONS.text + 'Add text</button>' +
     '<button type="button" id="studioEmptyImport">' + ICONS.import + 'Import an STL</button>' +
     '</div>' +
-    '<p class="se-note" id="emptyStartNotes">Images are cleaned up for you. An imported STL is repaired automatically.</p>';
+    // Straight under the three actions it describes. An inline error note (app-state.js) is placed after this line, so it
+    // has to be on screen without scrolling, also on the smallest phone.
+    '<p class="se-note" id="emptyStartNotes">Images are cleaned up for you. An imported STL is repaired automatically.</p>' +
+    (builtin
+      ? ''
+      : '<div class="se-more">' +
+        '<h3 id="studioEmptyExamplesTitle">Or open an example</h3>' +
+        '<div class="se-examples" role="group" aria-labelledby="studioEmptyExamplesTitle">' +
+        EXAMPLES.map(
+          ([id, name]) =>
+            '<button type="button" data-example="' + id + '"><img src="examples/' + id + '.webp" alt="" width="320" height="240" decoding="async" />' + name + '</button>'
+        ).join('') +
+        '</div>' +
+        '<h3 id="studioEmptySamplesTitle">Or try a sample model</h3>' +
+        '<div class="se-samples" role="group" aria-labelledby="studioEmptySamplesTitle">' +
+        SAMPLES.map(([id, name, note]) => '<button type="button" data-sample="' + id + '" title="' + note + '">' + ICONS[id] + name + '</button>').join('') +
+        '</div>' +
+        '<p class="se-status" id="studioEmptyStatus" role="status" aria-live="polite"></p>' +
+        '</div>');
   canvas.appendChild(invite);
 
   const quick = document.createElement('div');
@@ -289,13 +324,86 @@ const CaviotEmptyStart = (() => {
       if (want !== id) return;
       await useCustomTemplateBuffer(buffer, name + ' (sample)', { up: '+z' }, { activate: true, quiet: true });
       if (want === id && api.active) finish();
+      return true;
     } catch (error) {
       console.warn('Sample shape', id, error);
       if (want !== id) return;
       want = '';
       resetCards();
       if (small) small.textContent = 'Did not open. Tap to try again.';
+      return false;
     }
+  }
+  // Start card: one example or sample opens at a time. The card closes itself once a design or model is in.
+  const more = invite.querySelector('.se-more');
+  const moreStatus = invite.querySelector('#studioEmptyStatus');
+  let opening = false;
+  async function openFromCard(work, doneMessage) {
+    if (opening || !more) return false;
+    opening = true;
+    for (const b of more.querySelectorAll('button')) b.disabled = true;
+    moreStatus.textContent = 'Opening\u2026';
+    let opened = false;
+    try {
+      opened = (await work()) !== false;
+    } catch (error) {
+      console.warn('Start card', error);
+    }
+    opening = false;
+    for (const b of more.querySelectorAll('button')) b.disabled = false;
+    moreStatus.textContent = opened ? '' : 'That did not open. Check your connection and try again.';
+    if (opened && typeof toast === 'function') toast(doneMessage, 'success');
+    refresh();
+    return opened;
+  }
+  // An example is a project file saved by the studio itself, so it opens through the same code as Open project.
+  function useExample(id) {
+    const found = EXAMPLES.find((e) => e[0] === id);
+    if (!found) return Promise.resolve(false);
+    return openFromCard(async () => {
+      const response = await fetch('examples/' + id + '.json');
+      if (!response.ok) throw Error(String(response.status));
+      const project = ProjectFormat.decode(await response.text());
+      if ((await openProjectData(project, { announce: false })) === false) return false;
+      frameWhenBuilt();
+      return true;
+    }, found[1] + ' example opened. Edit it, then export.');
+  }
+  // An example on a model is built after the project opens, and the view then moves in on the design. Once that has
+  // settled, show the whole model, as its picture on the card does. Touching the view first cancels this.
+  function frameWhenBuilt() {
+    const view = document.getElementById('threeContainer');
+    if (!onModel() || !view || typeof camera === 'undefined' || !camera || typeof resetView !== 'function') return;
+    let touched = false;
+    const touch = () => (touched = true);
+    view.addEventListener('pointerdown', touch, true);
+    view.addEventListener('wheel', touch, { capture: true, passive: true });
+    const started = Date.now();
+    let last = '';
+    let still = 0;
+    const timer = setInterval(() => {
+      const busy = (typeof AppState !== 'undefined' && !!AppState.rebuildTimer) || document.body.classList.contains('is-rebuilding');
+      const now = camera.position.toArray().join();
+      still = now === last && !busy && typeof meshObj !== 'undefined' && meshObj ? still + 1 : 0;
+      last = now;
+      const done = still >= 3;
+      if (!done && !touched && Date.now() - started < 60000) return;
+      clearInterval(timer);
+      view.removeEventListener('pointerdown', touch, true);
+      view.removeEventListener('wheel', touch, true);
+      if (done && !touched && onModel()) resetView();
+    }, 200);
+  }
+  if (more) {
+    more.addEventListener('click', (e) => {
+      const button = e.target.closest && e.target.closest('button');
+      if (!button || button.disabled) return;
+      if (button.dataset.example) useExample(button.dataset.example);
+      else if (button.dataset.sample) {
+        const name = SAMPLES.find((x) => x[0] === button.dataset.sample)[1];
+        openFromCard(() => useSample(button.dataset.sample), name + ' opened. Now add an image or text.');
+      }
+    });
   }
   function choose(which) {
     const button = root.querySelector('[data-shape="' + which + '"]');
@@ -396,6 +504,8 @@ const CaviotEmptyStart = (() => {
   api.close = () => { if (api.active) finish(); };
   api.isImporting = () => importing;
   api.samples = SAMPLES.map((s) => s[0]);
+  api.examples = EXAMPLES.map((e) => e[0]);
+  api.example = useExample;
   // The app picks the output itself (outside personal mode): an imported STL gets the design, anything else exports the
   // design on its own as a flat relief. Wrap / Logo only / Flat plate, the fitted cover and the curved plate are gone
   // from the page (simple-studio.js), so settings and projects saved with them open this way too.

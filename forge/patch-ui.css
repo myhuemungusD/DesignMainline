@@ -1,5 +1,5 @@
 /* Patch and tag backing controls (patch-ui.js). Shape chips reuse the radio + label pattern of .pill-toggle and
-   carry Jason's numbered icon slots (44 to 49, docs/STUDIO-LAYOUT.md). Every control is visible; no menus. */
+   carry icon slots 44 to 49 (icons.js, docs/STUDIO-LAYOUT.md). Every control is visible; no menus. */
 .patch-panel {
   display: grid;
   gap: 8px;
@@ -32,7 +32,9 @@
   border-color: var(--sh-accent, #ff6b00);
   color: var(--sh-t1, #fff);
 }
+/* Positioned so the hidden radios stay inside the panel: focusing one must scroll the panel, never the page. */
 .patch-shapes {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
@@ -61,6 +63,10 @@
   text-align: center;
   cursor: pointer;
   user-select: none;
+}
+.patch-shapes label .sh-slot {
+  width: 24px;
+  height: 24px;
 }
 .patch-shapes label:hover {
   color: var(--t1, #f7f6f2);

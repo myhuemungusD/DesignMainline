@@ -1035,3 +1035,5 @@ body:not(.using-template) .project-context #templateStatus:not(.error) { display
    Empty, it takes no space; long font names or messages wrap instead of widening the panel. */
 .font-note { margin: 6px 0 0; font-size: 12px; line-height: 1.4; color: var(--t2); overflow-wrap: anywhere; word-break: break-word; max-width: 100%; }
 .font-note:empty { display: none; }
+/* Inline notes share the font note's grey style. The bar note sits fixed under the top bar, so it never moves the page. */
+.bar-note { position: fixed; right: 12px; z-index: 60; max-width: min(420px, calc(100vw - 24px)); margin: 0; padding: 8px 12px; background: var(--s3, var(--s4)); border: 1px solid var(--b2); border-radius: 8px; }

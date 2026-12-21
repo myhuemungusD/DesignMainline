@@ -27,7 +27,9 @@ const addActions={
   files:()=>{filesInput.click()},
   text:()=>{setSettingsOpen(true);showSection('phoneSecAdd');els.textInput.focus({preventScroll:true})}
 };
-const addButtonsHTML='<button type="button" class="btn btn-ghost phone-add-btn" data-add="photos"><span aria-hidden="true">▣</span>Photos</button><button type="button" class="btn btn-ghost phone-add-btn" data-add="camera"><span aria-hidden="true">◉</span>Camera</button><button type="button" class="btn btn-ghost phone-add-btn" data-add="files"><span aria-hidden="true">▤</span>Files</button><button type="button" class="btn btn-ghost phone-add-btn" data-add="text"><span aria-hidden="true">T</span>Text</button>';
+// Line icons from icons.js; the Unicode glyphs are only a fallback if that file did not load.
+const addIcon=(name,glyph)=>'<span aria-hidden="true">'+((typeof CaviotIcons!=='undefined'&&CaviotIcons[name])||glyph)+'</span>';
+const addButtonsHTML='<button type="button" class="btn btn-ghost phone-add-btn" data-add="photos">'+addIcon('photos','▣')+'Photos</button><button type="button" class="btn btn-ghost phone-add-btn" data-add="camera">'+addIcon('camera','◉')+'Camera</button><button type="button" class="btn btn-ghost phone-add-btn" data-add="files">'+addIcon('files','▤')+'Files</button><button type="button" class="btn btn-ghost phone-add-btn" data-add="text">'+addIcon('text','T')+'Text</button>';
 function wireAddButtons(root){root.querySelectorAll('[data-add]').forEach(b=>b.addEventListener('click',()=>addActions[b.dataset.add]()))}
 // After a logo arrives from a phone picker: close the sheet so it is visible on the sleeve, say how to place it.
 if(typeof setDesignImage==='function'){const prior=setDesignImage;setDesignImage=function(img,label,...rest){const r=prior.call(this,img,label,...rest);if(closeForImage&&isPhone()&&!String(label||'').startsWith('text:')){closeForImage=false;if(sheetOpen())setSettingsOpen(false);toast('Logo added · drag to move · pinch to resize, twist to rotate','success')}syncAll();return r}}
@@ -52,11 +54,11 @@ secEls.phoneSecAdd.insertAdjacentHTML('beforeend','<div class="phone-add-grid">'
 const OWN_SLEEVE_LABEL=(typeof CaviotLabels!=='undefined'&&(CaviotLabels.native||CaviotLabels.builtinSleeve===false))?'Import STL':'Use my own shape (STL)\u2026';
 // Model section (first in the sheet): the template picker, your own sleeve shape (STL, OBJ or 3MF) and Combine STLs.
 secEls.phoneSecModel.insertAdjacentHTML('beforeend','<div class="phone-own-sleeve"><button type="button" class="btn btn-ghost phone-own-sleeve-btn" id="phoneOwnSleeve">'+OWN_SLEEVE_LABEL+'</button><button type="button" class="btn btn-ghost phone-own-sleeve-btn" id="phoneCombineStl">Combine STLs\u2026</button><button type="button" class="btn btn-ghost phone-own-sleeve-btn" id="phoneCutStl">Cut\u2026</button><p class="phone-hint">STL, OBJ or 3MF from Files, a scan app or your computer. Combine STLs and Cut are one tap away.</p></div>');
-function openOwnSleeve(){if(typeof openTemplateUpload==='function')openTemplateUpload();else toast('Custom templates are not available.','error')}
+function openOwnSleeve(){if(typeof openTemplateUpload==='function')openTemplateUpload();else quietNote('model','Custom templates are not available right now. Reload the page and try again.')}
 secEls.phoneSecModel.querySelector('#phoneOwnSleeve').onclick=openOwnSleeve;
 // pieces-ui.js loads after this file, so look the editor up when tapped.
-secEls.phoneSecModel.querySelector('#phoneCombineStl').onclick=()=>{if(typeof PiecesEditor!=='undefined'&&PiecesEditor.open)PiecesEditor.open({pick:true});else toast('Combine STLs is not available.','error')};
-secEls.phoneSecModel.querySelector('#phoneCutStl').onclick=()=>{if(typeof PiecesEditor!=='undefined'&&PiecesEditor.open)PiecesEditor.open({pick:true,mode:'cut'});else toast('Cut is not available.','error')};
+secEls.phoneSecModel.querySelector('#phoneCombineStl').onclick=()=>{if(typeof PiecesEditor!=='undefined'&&PiecesEditor.open)PiecesEditor.open({pick:true});else quietNote('model','Combine STLs is not available right now. Reload the page and try again.')};
+secEls.phoneSecModel.querySelector('#phoneCutStl').onclick=()=>{if(typeof PiecesEditor!=='undefined'&&PiecesEditor.open)PiecesEditor.open({pick:true,mode:'cut'});else quietNote('model','Cut is not available right now. Reload the page and try again.')};
 secEls.phoneSecClean.insertAdjacentHTML('beforeend','<p class="phone-hint" id="phonePickHint">Preview of what gets printed. To pick the background colour, tap Pick, then tap the background in this picture.</p>');
 const lockBtn=el('button',{type:'button',id:'lockAspect',className:'btn btn-ghost btn-sm phone-only lock-aspect'});
 let aspectLocked=true;try{aspectLocked=localStorage.getItem('caviot.lockAspect')!=='off'}catch{}
@@ -122,7 +124,7 @@ function syncStart(){
   const offer=store?.offer;startExtra.hidden=!offer;
   if(offer&&startExtra.dataset.for!==String(offer.savedAt)){startExtra.dataset.for=String(offer.savedAt);startExtra.innerHTML='';
     const resume=el('button',{type:'button',className:'btn btn-ghost',id:'phoneResume'});resume.textContent='Resume last design · '+fmtTime(offer.savedAt);
-    resume.onclick=async()=>{resume.disabled=true;try{await store.resumeOffer()}catch(error){toast('Could not resume: '+error.message,'error')}finally{resume.disabled=false;syncAll()}};
+    resume.onclick=async()=>{resume.disabled=true;try{await store.resumeOffer()}catch(error){quietNote('resume','Could not resume: '+error.message)}finally{resume.disabled=false;syncAll()}};
     const discard=el('button',{type:'button',className:'btn btn-ghost',id:'phoneDiscard'});discard.textContent='Discard';discard.onclick=async()=>{await store.discard();syncAll()};
     startExtra.append(resume,discard)}
   // Export with nothing on the sleeve is still possible (a blank sleeve), but it no longer looks like the next step.
@@ -148,9 +150,9 @@ window.addEventListener('caviot:autosave',({detail})=>{
     if(custom)showBanner((typeof CaviotLabels!=='undefined'&&CaviotLabels.builtinSleeve)?'Restored your last design. It was on the custom template \u201c'+custom.name+'\u201d, which is not kept on the phone; it is shown on the '+CaviotLabels.template+' until you import that STL again.':'Restored your last design. The STL \u201c'+custom.name+'\u201d is not kept on the phone, so the design is on its own until you import that STL again.',[reimportAction(custom),['Start new',confirmStartNew]],true);
     else showBanner(t==='restored'?'Restored your last design.':'Your last design is back.',[['Start new',confirmStartNew]]);
   }
-  if(t==='too-large')toast('This design is too large to keep on the phone automatically. Use Save project to keep it.','error');
-  if(t==='failed')toast('Autosave is not working: '+detail.message+' Use Save project to keep your design.','error');
-  if(t==='restore-failed')toast('Could not restore your last design: '+detail.message,'error');
+  if(t==='too-large')showBanner('This design is too large to keep on the phone automatically. Use Save project to keep it.',[],true);
+  if(t==='failed')showBanner('Autosave is not working: '+detail.message+' Use Save project to keep your design.',[],true);
+  if(t==='restore-failed')showBanner('Could not restore your last design: '+detail.message,[],true);
   syncAll();
 });
 
@@ -161,7 +163,7 @@ const pickBtn=$('bgPick');let exportMarked=false;
 function setPicking(on){AppState.pickingBg=!!on&&!!AppState.image;pickBtn.setAttribute('aria-pressed',String(AppState.pickingBg));document.body.classList.toggle('phone-picking',AppState.pickingBg&&isPhone());}
 // Listening on the document (capture) runs before app.js's own Pick handler on the button in every browser.
 document.addEventListener('click',e=>{if(!isPhone()||!e.target.closest?.('#bgPick'))return;e.stopPropagation();
-  if(!AppState.image){toast('Add a logo first','error');return}
+  if(!AppState.image){quietNote('clean','Add a logo first.');return}
   if(AppState.pickingBg){setPicking(false);toast('Pick cancelled');return}
   setPicking(true);toast('Tap the background in the preview picture');document.querySelector('.hm-mini')?.scrollIntoView({block:'nearest',behavior:'smooth'})},true);
 // app.js clears pickingBg after a successful pick; keep the button and highlight in step.
@@ -297,7 +299,7 @@ if(typeof loadCustomTemplateFile==='function'){const prior=loadCustomTemplateFil
   // Read only the header first: a refused model never costs the memory of loading it.
   let info;try{info=stlTriangles(new Uint8Array(await file.slice(0,84).arrayBuffer()),file.size)}catch{info={count:Math.round(file.size/250),estimated:true}}
   const name=file.name.replace(/\.stl$/i,'').slice(0,120)||'Custom STL';
-  if(!(await askStl(info,name))){toast('Template not loaded','error');return}
+  if(!(await askStl(info,name))){quietNote('model','The STL was not loaded.');return}
   approvedStl=name;try{return await prior.call(this,file,...rest)}finally{approvedStl=null}}}
 if(typeof useCustomTemplateBuffer==='function'){const prior=useCustomTemplateBuffer;useCustomTemplateBuffer=async function(buffer,name,...rest){
   if(!guardOn())return prior.call(this,buffer,name,...rest);

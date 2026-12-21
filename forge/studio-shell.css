@@ -144,27 +144,26 @@ body.sh .sh-ghost:hover {
   color: var(--sh-t1);
 }
 
-/* ---------- Icon slots: numbered placeholders for Jason's icons (UX review, section 5) ---------- */
+/* ---------- Icon slots: line icons from icons.js, sized by the control they sit in ---------- */
 .sh-slot {
   display: inline-grid;
   place-items: center;
   flex: none;
   width: 20px;
   height: 20px;
-  border: 1px dashed currentColor;
-  border-radius: 5px;
-  font: 600 11px/1 var(--sans);
-  opacity: 0.75;
+}
+.sh-slot > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 :is(.sh-split-caret, .sh-file) .sh-slot {
   width: 16px;
   height: 16px;
-  border-radius: 4px;
 }
 .sh-group-head > .sh-slot:last-child {
   width: 16px;
   height: 16px;
-  border-radius: 4px;
   transition: transform 0.14s;
 }
 .sh-group-head[aria-expanded='false'] > .sh-slot:last-child {
@@ -253,6 +252,21 @@ body.sh .sh-chip i {
   border-radius: 50%;
   background: var(--sh-ok);
 }
+body.sh button.sh-chip {
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
+body.sh button.sh-chip:hover {
+  color: var(--sh-t1);
+  border-color: var(--sh-line2);
+}
+body.sh .sh-chip[hidden] {
+  display: none;
+}
+body.sh .sh-chip.sh-unsaved i {
+  background: var(--sh-warn);
+}
 body.sh .sh-bar-center {
   position: absolute;
   left: 50%;
@@ -264,6 +278,15 @@ body.sh .sh-bar-center {
 body.sh .sh-bar-center .history-actions {
   display: flex;
   gap: 2px;
+}
+/* Centred in the bar while there is room; on narrower windows (tablets) it follows the project controls instead of
+   sitting on top of them. */
+@media (max-width: 1100px) {
+  body.sh-desk .sh-bar-center {
+    position: static;
+    transform: none;
+    margin-left: auto;
+  }
 }
 body.sh .sh-bar-right {
   display: flex;
@@ -478,9 +501,6 @@ body.sh-desk .sidebar {
   opacity: 0.5;
   pointer-events: none;
 }
-.sh-group.sh-dim .sh-group-head small::after {
-  content: ' · add a design first';
-}
 body.sh-desk .sh-group-body > .panel {
   padding: 0 var(--sh-4) var(--sh-4);
   border: 0;
@@ -605,6 +625,12 @@ body.sh #uploadBtn small {
   font-size: 12px;
   color: var(--sh-t3);
 }
+/* The panel is the containing block for its hidden labels (the screen-reader slider values), so they stay inside
+   its scroll area. Outside it they made the page itself thousands of pixels tall, and moving focus or scrolling a
+   control into view could then slide the whole page out of sight. */
+body.sh-desk .sidebar {
+  position: relative;
+}
 /* Depth: field + slider + four chips, no steppers */
 body.sh .depth-step {
   display: none !important;
@@ -717,6 +743,14 @@ body.sh .canvas-hint {
 body.sh .canvas-hint[hidden] {
   display: none !important;
 }
+/* The hint fits on one line at desktop widths; on narrow views it may still end in an ellipsis. */
+body.sh .canvas-hint {
+  max-width: calc(100% - 32px) !important;
+}
+/* The readout at the top left already names the model; the older toolbar label repeated it over the view. */
+body.sh #templateToolbarName {
+  display: none !important;
+}
 body.sh.sh-empty .canvas-hint {
   display: none !important;
 }
@@ -803,8 +837,27 @@ body.sh.sh-compare:not(.sh-empty) .hm-mini {
 .sh-vchip[hidden] {
   display: none;
 }
-.sh-vchip .sh-more {
+.sh-vchip :is(.sh-more, .sh-grid) {
   display: contents;
+}
+.sh-vchip .sh-mesh {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sh-vchip :is(.sh-num, .sh-dot, .sh-slot) {
+  flex: none;
+}
+.sh-vchip.sh-tight .sh-grid,
+.sh-vchip.sh-tighter .sh-more,
+.sh-vchip.sh-tightest .sh-mesh {
+  display: none;
+}
+/* Messages sit above the dock and the gesture hint, centred on the view. */
+body.sh-desk .canvas > .toast {
+  position: absolute;
+  bottom: 132px;
+  max-width: calc(100% - 32px);
 }
 .sh-vchip .sh-num {
   color: var(--sh-t1);
@@ -812,8 +865,6 @@ body.sh.sh-compare:not(.sh-empty) .hm-mini {
 .sh-vchip .sh-slot {
   width: 14px;
   height: 14px;
-  font-size: 11px;
-  border-radius: 3px;
   color: var(--sh-ok);
 }
 .sh-vchip.sh-warn {
@@ -849,6 +900,12 @@ body.sh.sh-compare:not(.sh-empty) .hm-mini {
 .sh-busy .sh-slot {
   width: 16px;
   height: 16px;
+  animation: sh-spin 0.9s linear infinite;
+}
+@keyframes sh-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 /* Dock: model tools + Export STL */
 .sh-dock {
@@ -932,6 +989,11 @@ body.sh #studioEmpty {
   border-radius: var(--sh-rd) !important;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5) !important;
   text-align: center;
+}
+/* A short window scrolls the card instead of cutting it off. */
+body.sh-desk #studioEmpty {
+  max-height: calc(100% - 16px);
+  overflow-y: auto;
 }
 body.sh #studioEmpty h2 {
   font-size: 20px !important;
@@ -1086,6 +1148,11 @@ body.sh-phone .sh-split-caret {
   min-height: 44px;
   width: 36px;
 }
+/* Depth buttons are tap targets on a phone. */
+body.sh-phone :is(.depth-preset, #invertRelief) {
+  height: 44px !important;
+  min-height: 44px !important;
+}
 body.sh-phone .sh-reason {
   display: none !important;
 }
@@ -1110,8 +1177,40 @@ body.sh-phone #studioEmpty {
 body.sh-phone #studioEmpty[hidden] {
   display: none !important;
 }
+/* Centred while it fits; on a short screen it starts at the top and scrolls. */
+body.sh-phone #studioEmpty {
+  justify-content: flex-start;
+  overflow-y: auto;
+}
+body.sh-phone #studioEmpty h2 {
+  margin-top: auto !important;
+}
+body.sh-phone #studioEmpty > :last-child {
+  margin-bottom: auto !important;
+}
+body.sh-phone #studioEmpty .se-samples button {
+  min-height: 56px;
+}
+/* Tighter spacing so the whole card fits an iPhone 14 screen, also with a wide system font. */
+body.sh-phone #studioEmpty > p:not(.se-note) {
+  margin-bottom: var(--sh-3);
+}
+body.sh-phone #studioEmpty .se-more h3 {
+  margin-top: 10px;
+}
+body.sh-phone #studioEmpty .se-note {
+  margin-top: var(--sh-3) !important;
+}
+@media (max-width: 360px) {
+  body.sh-phone #studioEmpty :is(.se-examples, .se-samples) {
+    gap: 4px;
+  }
+  body.sh-phone #studioEmpty .se-samples button {
+    font-size: 10px;
+  }
+}
 body.sh-phone #studioEmpty .se-actions button {
-  min-height: 96px !important;
+  min-height: 76px !important;
   padding: 8px 4px !important;
 }
 body.sh-phone #studioEmpty .se-actions button.es-primary {

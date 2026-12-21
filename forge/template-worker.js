@@ -13,7 +13,7 @@ importScripts(
   'color-3mf.js'
 );
 const preparedCache = new Map();
-// The built-in model's surface files are personal (personal/templates/ on Jason's PC copy); the page sends their address.
+// The built-in model's surface files are personal (personal/templates/, personal mode only); the page sends their address.
 async function getTemplate(quality, url) {
   if (!preparedCache.has(quality))
     preparedCache.set(
@@ -110,7 +110,11 @@ async function customPrepare(data) {
           decimated: true,
           sourceTriangles: display.sourceTriangles,
         };
-  const transfer = [...transferPrepared(preview)];
+  // Crease normals for the plain view of the model (template-render.js previewCrease), made here so the page does not
+  // compute them on its main thread. Same function, so the shading is unchanged.
+  const shown = displayOut || baseOut;
+  shown.crease = previewCrease(shown.positions, shown.indices);
+  const transfer = [...transferPrepared(preview), shown.crease.positions.buffer, shown.crease.normals.buffer, shown.crease.indices.buffer, shown.crease.src.buffer];
   if (sendSource) transfer.push(source.positions.buffer);
   // Base positions are copied (not transferred) because print preparation below still needs them.
   postMessage({ id: data.id, stage: 'ready', source: sendSource ? source : null, report, base: baseOut, display: displayOut, preview }, transfer);
@@ -202,6 +206,14 @@ self.onmessage = async ({ data }) => {
   try {
     if (data.type === 'custom-prepare') {
       await customPrepare(data);
+      return;
+    }
+    // Project files embed the model as gzipped binary STL. Packing a 1.3M-triangle model took ~0.6 s of the page's
+    // main thread on a throttled CPU, so it is done here.
+    if (data.type === 'encode-stl') {
+      const stl = CustomTemplate.toBinarySTL(data.positions, data.indices, data.header);
+      const gz = new Uint8Array(await new Response(new Blob([stl]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+      postMessage({ id: data.id, gz }, [gz.buffer]);
       return;
     }
     if (data.type === 'custom-print') {
@@ -302,7 +314,12 @@ self.onmessage = async ({ data }) => {
     } else {
       const indices = new Uint32Array(result.indices),
         crease = previewCrease(result.positions, indices, result.walls);
+      // Sharp previews: the final vertex, normal, index and colour arrays are built here too (template-render.js
+      // sharpArrays), so the page only hands them to the GPU after each slider step.
+      const built = result.walls?.length ? sharpArrays(result.positions, indices, result.walls, result.amplitude, crease) : null;
+      if (built) crease.built = built;
       postMessage({ id: data.id, positions: result.positions, indices, amplitude: result.amplitude, walls: result.walls, info: result.info, crease }, [
+        ...(built ? [built.p.buffer, built.n.buffer, built.out.buffer, built.colors.buffer] : []),
         result.positions.buffer,
         indices.buffer,
         result.amplitude.buffer,

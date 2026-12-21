@@ -40,7 +40,7 @@
     if (message === lastError) return;
     lastError = message;
     // A cut-off failure message would hide the reason: show it in full once.
-    if (status.classList.contains('in-topbar') && status.scrollWidth > status.clientWidth + 1 && typeof toast === 'function') toast(message, 'error');
+    if (status.classList.contains('in-topbar') && status.scrollWidth > status.clientWidth + 1 && typeof quietNote === 'function') quietNote('bar', message);
   };
   status.title = status.textContent;
 

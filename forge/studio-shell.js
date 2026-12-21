@@ -5,7 +5,8 @@
 // grouped in job order: Artwork, Shape, Depth, Export. Phones keep the full-screen view and the tools sheet, with
 // Export at the top right and bottom tabs that open the matching sheet section.
 // It only moves and restyles existing controls: every id, handler, export path and saved project stays the same.
-// Icons are numbered slots (.sh-slot, data-icon-slot) listed in docs/STUDIO-LAYOUT.md; Jason draws the real icons.
+// Icons come from icons.js (CaviotIcons) through numbered slots (.sh-slot, data-icon-slot) listed in
+// docs/STUDIO-LAYOUT.md, so one icon can be replaced from CSS without touching this file.
 // Personal mode (serve.mjs --personal) keeps the classic layout, so this file does nothing there.
 (() => {
   if (typeof document === 'undefined') return;
@@ -20,7 +21,32 @@
     if (html) n.innerHTML = html;
     return n;
   };
-  const slot = (n) => '<span class="sh-slot" data-icon-slot="' + n + '" aria-hidden="true">' + n + '</span>';
+  // Slot number -> icon name in icons.js. The numbers are the slot ids in docs/STUDIO-LAYOUT.md.
+  const SLOT_ICONS = {
+    2: 'undo',
+    3: 'redo',
+    6: 'help',
+    10: 'panel',
+    11: 'reset',
+    12: 'import',
+    13: 'combine',
+    14: 'cut',
+    16: 'watertight',
+    18: 'image',
+    19: 'text',
+    32: 'export',
+    33: 'chevron',
+    34: 'progress',
+    35: 'check',
+    36: 'warning',
+    39: 'compare',
+    40: 'shape',
+    42: 'size',
+    43: 'depth',
+    50: 'backing',
+  };
+  const icons = typeof CaviotIcons !== 'undefined' ? CaviotIcons : {};
+  const slot = (n) => '<span class="sh-slot" data-icon-slot="' + n + '" aria-hidden="true">' + (icons[SLOT_ICONS[n]] || '') + '</span>';
   const I = {
     panel: slot(10),
     undo: slot(2),
@@ -127,6 +153,10 @@
   const identity = bar.querySelector('.project-identity');
   const actions = bar.querySelector('.project-actions');
   const history = bar.querySelector('.history-actions');
+  // The page's one (visually hidden) h1 lives in the classic top bar, which this layout hides; keep it in the bar
+  // that is shown so the page still has a level-one heading.
+  const pageTitle = document.querySelector('.topbar h1');
+  if (pageTitle) bar.prepend(pageTitle);
   const gen = $id('generateBtn'),
     obj = $id('downloadObjBtn'),
     m3f = $id('export3mfBtn');
@@ -198,9 +228,26 @@
     }
   }
   identity.append(menu(el('button', { type: 'button', className: 'btn sh-ghost sh-file' }, 'File' + I.caret), filePanel));
-  identity.append(
-    el('span', { className: 'sh-chip sh-saved', title: 'Your settings are kept in this browser. Save project downloads a file.' }, '<i></i>Saved locally')
-  );
+  // Save state. On a computer only settings are kept in the browser; the design itself is kept only by Save project
+  // (phones have their own autosave and hide this chip). product.js marks unsaved changes with "• " in the page title
+  // (dirty / clean), so the chip follows the title: hidden on an empty plate, "Not saved" (click to save) after a
+  // change, "Saved" after Save project.
+  const saved = el('button', { type: 'button', className: 'sh-chip sh-saved', hidden: true }, '<i></i><span></span>');
+  saved.onclick = () => click('saveProject');
+  const syncSaved = () => {
+    const unsaved = document.title.startsWith('• ');
+    saved.hidden = body.classList.contains('sh-empty');
+    saved.classList.toggle('sh-unsaved', unsaved);
+    saved.lastChild.textContent = unsaved ? 'Not saved' : 'Saved';
+    saved.title = unsaved
+      ? 'Your design is only in this tab. Save project downloads a file you can open again.'
+      : 'Project file saved. Settings are kept in this browser.';
+  };
+  const titleEl = document.querySelector('title');
+  if (titleEl) new MutationObserver(syncSaved).observe(titleEl, { childList: true, characterData: true, subtree: true });
+  new MutationObserver(syncSaved).observe(body, { attributes: true, attributeFilter: ['class'] });
+  identity.append(saved);
+  syncSaved();
   const center = el('div', { className: 'sh-bar-center' });
   const right = el('div', { className: 'sh-bar-right' });
   if (history) center.append(history);
@@ -356,7 +403,8 @@
   }
   const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   function syncChip() {
-    const size = stat('DIM'),
+    // The model is on screen, so its "Custom STL" label is left out of the readout.
+    const size = stat('DIM').replace(/^Custom STL\s*·\s*/, ''),
       tris = stat('TRIS'),
       mesh = stat('MESH').replace(/^[✓✔]\s*/, '');
     const grid = plate();
@@ -375,11 +423,33 @@
       esc(size) +
       '</span>' +
       (blank(tris) ? '' : '<span class="sh-more"><span class="sh-dot">·</span><span class="sh-num">' + esc(tris) + '</span> triangles</span>') +
-      (blank(mesh) ? '' : '<span class="sh-dot">·</span>' + (bad ? I.warn : I.check) + '<span>' + esc(mesh) + '</span>') +
-      (grid ? '<span class="sh-dot">·</span><span>' + esc(grid) + '</span>' : '');
+      (blank(mesh) ? '' : '<span class="sh-dot">·</span>' + (bad ? I.warn : I.check) + '<span class="sh-mesh">' + esc(mesh) + '</span>') +
+      (grid ? '<span class="sh-grid"><span class="sh-dot">·</span><span>' + esc(grid) + '</span></span>' : '');
+    fitChip();
   }
+  // When the readout does not fit beside the view buttons it drops the grid scale, then the triangle count, then
+  // the words of a passing mesh check, so it never ends in the middle of a word.
+  // The full text stays in the tooltip.
+  function fitChip() {
+    chip.classList.remove('sh-tight', 'sh-tighter', 'sh-tightest');
+    chip.title = '';
+    const over = () => {
+      const mesh = chip.querySelector('.sh-mesh');
+      return chip.scrollWidth > chip.clientWidth || (!!mesh && mesh.scrollWidth > mesh.clientWidth);
+    };
+    if (chip.hidden || !over()) return;
+    chip.title = chip.innerText.replace(/\s+/g, ' ').trim();
+    chip.classList.add('sh-tight');
+    if (over()) chip.classList.add('sh-tighter');
+    // Last step: a passing mesh check keeps its tick and drops the words. A warning always keeps its words.
+    if (over() && !chip.classList.contains('sh-warn')) chip.classList.add('sh-tightest');
+  }
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(fitChip).observe(canvas);
   const busy = el('div', { className: 'sh-busy', role: 'status', 'aria-live': 'polite' }, I.progress + '<span>Building preview…</span>');
   canvas.append(busy);
+  // Messages show inside the view, above the dock, so they never cover its buttons.
+  const toastEl = $id('toast');
+  if (toastEl) canvas.append(toastEl);
   new MutationObserver(() => busy.classList.toggle('on', body.classList.contains('is-rebuilding'))).observe(body, {
     attributes: true,
     attributeFilter: ['class'],
@@ -412,7 +482,7 @@
     if (closeBtn) closeBtn.setAttribute('aria-label', 'Close');
     const acts = card.querySelector('.se-actions');
     if (acts) {
-      // Jason's icon set replaces the card's line drawings, same numbered slots as the dock.
+      // The card's buttons use the same icon slots as the dock, so the start card and the dock always match.
       for (const btn of acts.querySelectorAll('button')) {
         const svg = btn.querySelector('svg');
         if (!svg) continue;
@@ -440,6 +510,9 @@
         if (g.needsDesign) {
           g.g.classList.toggle('sh-dim', now);
           g.head.setAttribute('aria-disabled', String(now));
+          // While dimmed the subtitle says why, in full (an appended reason was cut off by the ellipsis).
+          const small = g.head.querySelector('small');
+          if (small) small.textContent = now ? 'Add a design first' : g.sub;
         }
     }
     syncChip();
@@ -520,7 +593,7 @@
       g.classList.toggle('sh-closed', !open);
     };
     g.append(head, bodyEl);
-    groups[id] = { g, head, body: bodyEl, needsDesign };
+    groups[id] = { g, head, body: bodyEl, needsDesign, sub };
   }
   // Export OBJ and 3MF sit as plain buttons in the Export group on desktop (the phone keeps them in the menu by Export STL).
   const formats = el('div', { className: 'sh-formats', role: 'group', 'aria-label': 'Other formats' });

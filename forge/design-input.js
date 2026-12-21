@@ -4,6 +4,11 @@ function renderTextToImage(text) {
   c.width = 2048;
   c.height = 1024;
   const ctx = c.getContext('2d');
+  // No canvas memory: resolve null (the caller keeps the current design) and say so quietly.
+  if (!ctx) {
+    quietNote('image', 'Not enough memory to draw the text. Close other tabs and try again.');
+    return Promise.resolve(null);
+  }
   ctx.scale(2,2);
   const textWidth=1024,textHeight=512;
   ctx.fillStyle = '#000';
@@ -77,6 +82,7 @@ async function applyTextDesign() {
     if(typeof selectedFontReady!=='undefined')await selectedFontReady;
     if(renderId!==AppState.textRenderId)return;
     const img = await renderTextToImage(t);
+    if (!img) return;
     if (renderId !== AppState.textRenderId || t !== (AppState.text || '').trim()) return;
     setDesignImage(img, 'text:' + t.slice(0, 24));
   } finally {
@@ -85,13 +91,20 @@ async function applyTextDesign() {
 }
 
 // ---------- Image load / transform ----------
+// What people see for a design's source. Typed text is stored as "text:<words>" (projects and file names rely on
+// that prefix), so show it as the words instead.
+function sourceLabelForDisplay(label) {
+  const value = String(label || '');
+  return value.startsWith('text:') ? 'Text \u00b7 \u201c' + value.slice(5) + '\u201d' : value;
+}
+
 function setDesignImage(img, label) {
   AppState.image = img;
   AppState.imageName = label || 'image';
   AppState.sourceLabel = label || 'image';
   if (els.fileName) {
     els.fileName.style.display = '';
-    els.fileName.textContent = AppState.sourceLabel;
+    els.fileName.textContent = sourceLabelForDisplay(AppState.sourceLabel);
   }
   // A cleaned-up logo sits on pure white: key that white out.
   if (img && img.caviotPrepared) AppState.bgEnable = true;
@@ -111,11 +124,11 @@ function loadImageFile(file) {
   }
   const looksLikeImage = /^image\//i.test(file.type || '') || (!file.type && /\.(png|jpe?g|webp|gif|heic|heif|avif|bmp)$/i.test(file.name || ''));
   if (!looksLikeImage) {
-    toast('Use a PNG, JPG or HEIC image', 'error');
+    quietNote('image', 'Use a PNG, JPG or HEIC image');
     return;
   }
   if (file.size > MAX_IMAGE_BYTES) {
-    toast('Image is too large — maximum 20 MB', 'error');
+    quietNote('image', 'Image is too large — maximum 20 MB');
     return;
   }
   const url = URL.createObjectURL(file);
@@ -137,11 +150,11 @@ function loadImageFile(file) {
       c.width = Math.max(1, Math.floor(img.width * scale));
       c.height = Math.max(1, Math.floor(img.height * scale));
       const ctx = c.getContext('2d');
-      if (!ctx) { toast('Not enough memory to read this photo — try a smaller image', 'error'); return; }
+      if (!ctx) { quietNote('image', 'Not enough memory to read this photo — try a smaller image'); return; }
       ctx.drawImage(img, 0, 0, c.width, c.height);
       const out = new Image();
       out.onload = () => { toast('Large photo resized to ' + c.width + '×' + c.height + ' to save memory on this device', 'success'); deliver(out); };
-      out.onerror = () => toast('Not enough memory to read this photo — try a smaller image', 'error');
+      out.onerror = () => quietNote('image', 'Not enough memory to read this photo — try a smaller image');
       out.src = c.toDataURL('image/png');
       return;
     }
@@ -152,8 +165,8 @@ function loadImageFile(file) {
     const sniff = file.slice ? file.slice(0, 64).arrayBuffer() : Promise.reject();
     sniff.then((buf) => {
       if (typeof Heic !== 'undefined' && Heic.isHeicBytes(new Uint8Array(buf))) loadHeicFile(file, uploadSide);
-      else toast('Could not read this image — use a PNG, JPG or HEIC', 'error');
-    }).catch(() => toast('Could not read this image — use a PNG, JPG or HEIC', 'error'));
+      else quietNote('image', 'Could not read this image — use a PNG, JPG or HEIC');
+    }).catch(() => quietNote('image', 'Could not read this image — use a PNG, JPG or HEIC'));
   };
   img.src = url;
 }
@@ -188,6 +201,7 @@ function prepareUpload(image, done) {
     t.width = tw;
     t.height = th;
     const tctx = t.getContext('2d', { willReadFrequently: true });
+    if (!tctx) return keep(); // no canvas memory: use the picture as uploaded
     tctx.imageSmoothingQuality = 'high';
     tctx.drawImage(image, 0, 0, tw, th);
     info = ImagePrep.analyze(tctx.getImageData(0, 0, tw, th).data, tw, th);
@@ -199,6 +213,7 @@ function prepareUpload(image, done) {
     c.width = size.w;
     c.height = size.h;
     const ctx = c.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return keep();
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(image, 0, 0, size.w, size.h);
@@ -238,7 +253,7 @@ function downscalePhotoCanvas(canvas) {
   c.width = Math.max(1, Math.floor(canvas.width * scale));
   c.height = Math.max(1, Math.floor(canvas.height * scale));
   const ctx = c.getContext('2d');
-  if (!ctx) { toast('Not enough memory to read this photo — try a smaller image', 'error'); return null; }
+  if (!ctx) { quietNote('image', 'Not enough memory to read this photo — try a smaller image'); return null; }
   ctx.drawImage(canvas, 0, 0, c.width, c.height);
   canvas.width = canvas.height = 0;
   toast('Large photo resized to ' + c.width + '×' + c.height + ' to save memory on this device', 'success');
@@ -247,7 +262,7 @@ function downscalePhotoCanvas(canvas) {
 
 async function loadHeicFile(file, uploadSide) {
   if (file.size > MAX_IMAGE_BYTES) {
-    toast('Image is too large — maximum 20 MB', 'error');
+    quietNote('image', 'Image is too large — maximum 20 MB');
     return;
   }
   try {
@@ -271,7 +286,7 @@ async function loadHeicFile(file, uploadSide) {
     const scaled = downscalePhotoCanvas(canvas);
     if (scaled) deliverLoadedImage(scaled, file.name || 'photo.heic', uploadSide);
   } catch (error) {
-    toast((error && error.message) || 'Could not read this HEIC photo. Export a JPEG from the Photos app and try that.', 'error');
+    quietNote('image', (error && error.message) || 'Could not read this HEIC photo. Export a JPEG from the Photos app and try that.');
   }
 }
 
@@ -281,6 +296,7 @@ function transformImage(fn) {
   const c = document.createElement('canvas');
   // fn decides dimensions
   const result = fn(img, c);
+  if (!result) return; // no canvas memory: the transform already said so quietly
   const out = new Image();
   out.onload = () => setDesignImage(out, AppState.imageName || 'image');
   out.src = result;
@@ -293,6 +309,7 @@ function rotateImage(deg) {
     if (deg % 180 === 0) { c.width = w; c.height = h; }
     else { c.width = h; c.height = w; }
     const ctx = c.getContext('2d');
+    if (!ctx) { quietNote('image', 'Not enough memory to rotate this image'); return null; }
     ctx.translate(c.width / 2, c.height / 2);
     ctx.rotate(rad);
     ctx.drawImage(img, -w / 2, -h / 2);
@@ -304,6 +321,7 @@ function flipImageH() {
   transformImage((img, c) => {
     c.width = img.width; c.height = img.height;
     const ctx = c.getContext('2d');
+    if (!ctx) { quietNote('image', 'Not enough memory to flip this image'); return null; }
     ctx.translate(c.width, 0);
     ctx.scale(-1, 1);
     ctx.drawImage(img, 0, 0);
@@ -340,6 +358,7 @@ async function importSTLFile(file) {
     c.width = view.width;
     c.height = view.height;
     const ctx = c.getContext('2d');
+    if (!ctx) return flattenNote('Not enough memory to make a picture from this model. Close other tabs and try again.', 'bad');
     const img = ctx.createImageData(view.width, view.height);
     img.data.set(StlFlatten.toRGBA(view));
     ctx.putImageData(img, 0, 0);

@@ -27,6 +27,7 @@
   .phone-add-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
   .phone-add-btn{background:var(--s2)!important;color:var(--t1)!important;border:1px solid var(--b2)!important;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:64px!important;height:auto;padding:8px 4px;font-size:13px;border-radius:12px}
   .phone-add-btn span{font-size:20px;line-height:1;color:var(--accent)}
+  .phone-add-btn span svg{display:block;width:24px;height:24px}
   .phone-section #textInput{margin-top:14px}
 
   /* Background: the flat preview is shown in the sheet and is the tap target for Pick */

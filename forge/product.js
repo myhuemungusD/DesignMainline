@@ -3,7 +3,7 @@ document.getElementById('emptyUpload')?.addEventListener('click',()=>els.fileInp
 
 const guide=document.createElement('dialog');
 guide.className='product-dialog';guide.setAttribute('aria-labelledby','guideTitle');
-// Personal mode (Jason's PC copy) adds its own sections for the built-in model from personal/personal.js, and keeps the
+// Personal mode (local copy only) adds its own sections for the built-in model from personal/personal.js, and keeps the
 // fitted-cover guide sections (below). The shipped guide does not have them, so the
 // public studio no longer depends on simple-studio.js removing them at runtime.
 const personalStudio=typeof CaviotLabels!=='undefined'&&CaviotLabels.builtinSleeve===true;
@@ -18,7 +18,7 @@ ${personalDialInFit}<h3>3. Make your design</h3><p>Upload a PNG or JPG, paste an
 <h3>Front and back designs</h3><p>Click a logo on the model to select its controls, or use the Front/Back editing buttons to choose an empty side. Hold the mouse wheel on a logo and drag to move it; release to return to orbiting. Rolling the wheel still zooms. Copy to the other side for matching artwork. Link settings keeps size, opposite placement and image processing matched; turn it off for separate adjustments. Artwork and text remain separate. Every selected design has its own depth, Raised/Carved, Even depth and Sharp edges settings. Use + Text to add lettering alongside images. Dropping another image asks whether to add it or replace the selected design. Up to 12 designs can share a model. Use Undo or Ctrl+Z to undo an edit, and Redo or Ctrl+Shift+Z to restore it. Hide tools slides the panel into shortcut icons; click an icon to reopen its controls.</p><h3>Even relief on the shape</h3><p>Even depth uses the visible artwork silhouette. Turn it off for image-brightness relief. Placement follows distance around the shape; displacement follows local outward surface normals. Carved designs leave at least 0.8 mm of measured wall along those normals. Sharp edges builds distinct letter sidewalls and keeps the design 1.2 mm clear of rims and cutouts. Turn Sharp edges off for a tapered transition. Designs overlapping those zones taper or clip there. Keep the design clear of openings for a complete impression.</p><h3>4. Export and inspect</h3><p>STL and OBJ use millimeters; 3MF can carry a colour per design. Exports are checked for open edges, non-manifold edges and zero-area faces. These checks do not prove printability or rule out self-intersections. Inspect the final mesh and layer preview in your slicer.</p>${personalHalfWhole}
 <h3>Make watertight</h3><p>Use Make watertight below the model to weld vertices within 0.00001 mm, remove duplicate and collapsed faces, and patch isolated missing triangular faces with edges up to 2 mm. It checks open edges, non-manifold edges and vertices, and winding conflicts. Larger holes, intersecting surfaces and winding conflicts need further repair; they are not automatically rebuilt. ${personalStudio?'Your cavity and designed openings remain intact.':'The imported shape stays intact, including its openings.'} After using the button, repair also runs on the full-resolution STL/OBJ export for this session. Settings changes require a fresh preview check. Inspect the export in your slicer.</p><h3>Keep your work</h3><p>Save project downloads an <code>.icaviot</code> file with every design, its settings, editable lettering and a PNG backup of its appearance. Open project restores both sides and their layers. Included fonts are restored automatically; additional custom fonts must be available in this browser to edit the lettering. Your settings are remembered on this browser. Save a project file to keep your artwork safe.</p>
 <h3>Privacy</h3><p>Artwork and mesh processing stay on your device. There is no account or analytics. The included fonts are open-license (SIL Open Font License or Apache 2.0); their licenses are in fonts/notices. Additional uploaded fonts are stored in this browser until you remove them. Hosting providers may process normal access logs. Use artwork and fonts you have permission to use.</p><p>Caviot is an independent design tool. Physical fit and manufacturing performance require testing.</p>
-<p><a href="about.html">About Caviot Studio</a> · <a href="vendor/THREE-LICENSE.txt">Third-party license</a></p>`;
+<p><a href="about.html">About Caviot Studio</a> · <a href="acknowledgements.html">Acknowledgements</a></p>`;
 document.body.appendChild(guide);
 guide.querySelector('[data-close]').onclick=()=>guide.close();
 document.getElementById('guideBtn').onclick=()=>guide.showModal();
@@ -39,7 +39,7 @@ function safeFilename(){return (document.getElementById('projectName').value.tri
 function buildProjectData({encodeImage=null,withTemplate=true}={}){
   let image=null;
   // Format 1 kept one image; later formats keep each design's image in its layer, so skip the unused encode.
-  if(AppState.image&&typeof serializeDesignSides!=='function'){const c=document.createElement('canvas');c.width=AppState.image.width;c.height=AppState.image.height;c.getContext('2d').drawImage(AppState.image,0,0);image=c.toDataURL('image/png')}
+  if(AppState.image&&typeof serializeDesignSides!=='function'){const c=document.createElement('canvas');c.width=AppState.image.width;c.height=AppState.image.height;const ctx=c.getContext('2d');if(!ctx)throw Error('Not enough memory to save this design');ctx.drawImage(AppState.image,0,0);image=c.toDataURL('image/png')}
   const settings=collectSettings();
   // Defaults match the files written before these fields existed, so a plain sleeve or an image design
   // saves the same bytes. A flat text backing is stored only once it differs from letters-only / 2 mm.
@@ -60,7 +60,7 @@ function saveProject(){
     const p=buildProjectData();
     const content=JSON.stringify(p);ProjectFormat.decode(content);
     downloadBlob(new Blob([content],{type:'application/json'}),safeFilename()+'.icaviot');clean();toast('Project download started — keep the file to reopen your design','success');
-  }catch(error){toast('Could not save: '+error.message,'error')}
+  }catch(error){quietNote('bar','Could not save: '+error.message)}
 }
 document.getElementById('saveProject').onclick=saveProject;
 document.getElementById('openProject').onclick=()=>document.getElementById('projectFile').click();
@@ -79,7 +79,7 @@ async function openProjectData(p,{revision=projectRevision,confirmReplace=true,a
     const templateNotice=typeof restoreProjectTemplate==='function'?await restoreProjectTemplate(p):'';
     loadSettings(p.settings);AppState.text='';AppState.textRenderId++;els.textInput.value='';
     document.getElementById('projectName').value=p.name||'Untitled design';
-    if(img){AppState.image=img;AppState.imageName=p.source;AppState.sourceLabel=p.source;els.fileName.textContent=p.source;els.fileName.style.display='';setEmptyState(false)}
+    if(img){AppState.image=img;AppState.imageName=p.source;AppState.sourceLabel=p.source;els.fileName.textContent=typeof sourceLabelForDisplay==='function'?sourceLabelForDisplay(p.source):p.source;els.fileName.style.display='';setEmptyState(false)}
     else{AppState.image=null;AppState.heightmap=null;AppState.lastValidation=null;AppState.sourceLabel='—';AppState.hmRows=0;AppState.hmCols=0;els.fileName.style.display='none';if(meshObj){scene.remove(meshObj);meshObj.geometry.dispose();disposeMaterial(meshObj.material);meshObj=null}setEmptyState(true);drawHeightmapPreview()}
     if(p.version>=3)restoreDesignLayers(p.layers,layerImages,p.activeSide,p.selectedIds);else restoreDesignSides(p.version===2?p.sides:null,sideImages,p.activeSide||0);linkedSideSettings=p.version>=2&&!!p.linkSides;$('linkDesignSettings').checked=linkedSideSettings;
     projectStateToUI();updateDevicePresetTip(AppState.preset);if(img)scheduleRebuild(true);else if(templateActive())renderTemplateBlank();updateStats();saveSettings();clean();if(typeof resetEditHistory==='function')resetEditHistory();if(typeof showFontNote==='function'){const fontNotice=typeof removedProjectFontNotice==='function'?removedProjectFontNotice(p):'';if(fontNotice)showFontNote(fontNotice);else clearFontNote()}if(announce){const notice=templateNotice;toast(notice?'Project opened. '+notice:'Project opened',/could not|too large/.test(templateNotice)?'error':'success')}
@@ -92,7 +92,7 @@ document.getElementById('projectFile').onchange=async e=>{
     const revision=projectRevision;
     const p=ProjectFormat.decode(await file.text());
     await openProjectData(p,{revision});
-  }catch(error){toast('Could not open: '+error.message,'error')}
+  }catch(error){quietNote('bar','Could not open: '+error.message)}
 };
 
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();saveProject()}});
@@ -116,22 +116,24 @@ function exportCurrent(format){
       const built=buildHeightmapAtDetail(photoWorkingDetail(MC.getExportDetail(AppState.detail)));
       if(!built)throw Error('Add a valid image first.');
       const options=meshOptionsFromState(built.hm,built.rows,built.cols,built.mask);
-      worker=new Worker('export-worker.js');
+      try{worker=new Worker('export-worker.js')}catch(error){done();quietNote('bar','Export could not run. Reload the page and try again.');return}
       // Same five-minute quiet limit as a sleeve. The old 60s cap killed detailed plates that were still working.
-      const timer=setTimeout(()=>{worker.terminate();done();toast('Export took too long. Lower export detail and try again.','error')},300000);
-      worker.onerror=event=>{event.preventDefault?.();clearTimeout(timer);worker.terminate();done();toast('Export could not run'+(event.message?': '+event.message:'')+'. Reload the page and try again.','error')};
+      const timer=setTimeout(()=>{worker.terminate();done();quietNote('bar','Export took too long. Lower export detail and try again.')},300000);
+      worker.onerror=event=>{event.preventDefault?.();clearTimeout(timer);worker.terminate();done();quietNote('bar','Export could not run'+(event.message?': '+event.message:'')+'. Reload the page and try again.')};
+      // A result that cannot be received (messageerror) would otherwise leave the button busy until the five-minute timeout.
+      worker.onmessageerror=()=>{clearTimeout(timer);worker.terminate();done();quietNote('bar','Export could not run: the result could not be read. Reload the page and try again.')};
       worker.onmessage=({data})=>{
         clearTimeout(timer);worker.terminate();done();
-        if(data.error){toast(data.error,'error');return}
+        if(data.error){quietNote('bar',data.error);return}
         const payload=format==='obj'?data.text:data.buffer;
         const empty=format==='obj'?!payload:!(payload instanceof ArrayBuffer)||payload.byteLength<84;
-        if(empty||!data.validation||typeof data.validation.triCount!=='number'){toast('Export produced an empty file. Nothing was saved.','error');return}
+        if(empty||!data.validation||typeof data.validation.triCount!=='number'){quietNote('bar','Export produced an empty file. Nothing was saved.');return}
         const saved=downloadBlob(new Blob([payload],{type:format==='obj'?'model/obj':'model/stl'}),name+'_'+mode+'.'+format);
         if(saved===false)return;
         if(data.textReliefError)console.warn('Exported with grid lettering:',data.textReliefError);toast(format.toUpperCase()+' exported — '+data.validation.triCount.toLocaleString()+' triangles. Inspect in your slicer.','success');
       };
       worker.postMessage({options,format,repair:repairOnExport});
-    }catch(error){if(worker)worker.terminate();done();toast('Export failed: '+error.message,'error')}
+    }catch(error){if(worker)worker.terminate();done();quietNote('bar','Export failed: '+error.message)}
   },30);
 }
 

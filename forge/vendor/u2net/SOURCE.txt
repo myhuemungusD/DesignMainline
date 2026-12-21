@@ -10,4 +10,5 @@ precached, and it is not loaded on a phone in the light memory tier.
 
 Licence
 Apache-2.0. Copyright (c) 2020 Xuebin Qin.
-The rembg project that published this ONNX file is MIT.
+The full text is LICENSE in this folder.
+The rembg project that published this ONNX file is MIT (REMBG-LICENSE.txt).
