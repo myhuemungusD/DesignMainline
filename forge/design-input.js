@@ -1,115 +1,14 @@
-const PATTERNS = [
-  { id: 'plain', name: 'Plain', draw: (ctx, w, h) => { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); } },
-  { id: 'knurl', name: 'Knurl', draw: (ctx, w, h) => {
-    ctx.fillStyle = '#111'; ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#eee'; ctx.lineWidth = 2;
-    for (let y = -h; y < h * 2; y += 10) {
-      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y + w * 0.6); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y - w * 0.6); ctx.stroke();
-    }
-  }},
-  { id: 'hex', name: 'Hex', draw: (ctx, w, h) => {
-    ctx.fillStyle = '#1a1a1a'; ctx.fillRect(0, 0, w, h);
-    const R = 14;
-    ctx.strokeStyle = '#ddd'; ctx.lineWidth = 2;
-    for (let row = 0; row < h / (R * 1.5) + 2; row++) {
-      for (let col = 0; col < w / (R * Math.sqrt(3)) + 2; col++) {
-        const cx = col * R * Math.sqrt(3) + (row % 2 ? R * Math.sqrt(3) / 2 : 0);
-        const cy = row * R * 1.5;
-        ctx.beginPath();
-        for (let k = 0; k < 6; k++) {
-          const a = Math.PI / 6 + k * Math.PI / 3;
-          const x = cx + R * Math.cos(a), y = cy + R * Math.sin(a);
-          if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-        }
-        ctx.closePath(); ctx.stroke();
-      }
-    }
-  }},
-  { id: 'lines', name: 'Lines', draw: (ctx, w, h) => {
-    ctx.fillStyle = '#111'; ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#eee'; ctx.lineWidth = 3;
-    for (let x = 0; x < w; x += 12) {
-      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
-    }
-  }},
-  { id: 'diamond', name: 'Diamond', draw: (ctx, w, h) => {
-    ctx.fillStyle = '#111'; ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#eee'; ctx.lineWidth = 2;
-    ctx.save();
-    ctx.translate(w / 2, h / 2);
-    ctx.rotate(Math.PI / 4);
-    ctx.translate(-w / 2, -h / 2);
-    const s = 16;
-    for (let y = -h; y < h * 2; y += s) {
-      for (let x = -w; x < w * 2; x += s) {
-        ctx.strokeRect(x, y, s, s);
-      }
-    }
-    ctx.restore();
-  }},
-];
-
-let patternModalReturnFocus = null;
-
-function closePatternModal() {
-  if (!els.patternModal) return;
-  els.patternModal.classList.add('hidden');
-  if (patternModalReturnFocus && typeof patternModalReturnFocus.focus === 'function') {
-    patternModalReturnFocus.focus();
-  }
-  patternModalReturnFocus = null;
-}
-
-function openPatternModal() {
-  if (!els.patternModal || !els.patternGrid) return;
-  patternModalReturnFocus = document.activeElement;
-  els.patternGrid.innerHTML = '';
-  PATTERNS.forEach((p) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'pattern-card';
-    const c = document.createElement('canvas');
-    c.width = 120; c.height = 80;
-    const ctx = c.getContext('2d');
-    ctx.save();
-    p.draw(ctx, 120, 80);
-    ctx.restore();
-    btn.appendChild(c);
-    const lab = document.createElement('span');
-    lab.textContent = p.name;
-    btn.appendChild(lab);
-    btn.addEventListener('click', () => {
-      applyPattern(p);
-      closePatternModal();
-    });
-    els.patternGrid.appendChild(btn);
-  });
-  els.patternModal.classList.remove('hidden');
-  requestAnimationFrame(() => {
-    const first = els.patternGrid.querySelector('button');
-    if (first) first.focus();
-  });
-}
-
-function applyPattern(p) {
-  const c = document.createElement('canvas');
-  c.width = 512; c.height = 512;
-  const ctx = c.getContext('2d');
-  p.draw(ctx, 512, 512);
-  const img = new Image();
-  img.onload = () => {
-    setDesignImage(img, 'pattern:' + p.id);
-  };
-  img.src = c.toDataURL('image/png');
-}
-
 // ---------- Text design ----------
 function renderTextToImage(text) {
   const c = document.createElement('canvas');
   c.width = 2048;
   c.height = 1024;
   const ctx = c.getContext('2d');
+  // No canvas memory: resolve null (the caller keeps the current design) and say so quietly.
+  if (!ctx) {
+    quietNote('image', 'Not enough memory to draw the text. Close other tabs and try again.');
+    return Promise.resolve(null);
+  }
   ctx.scale(2,2);
   const textWidth=1024,textHeight=512;
   ctx.fillStyle = '#000';
@@ -158,30 +57,57 @@ function renderTextToImage(text) {
   const img = new Image();
   return new Promise((resolve) => {
     img.onload = () => resolve(img);
-    img.src = c.toDataURL('image/png');
+    // toBlob encodes off the main thread (toDataURL froze a phone for about a second per letter-spacing step). The
+    // data URL is the same string toDataURL makes, so saved projects and the relief do not change.
+    const sync = () => { img.src = c.toDataURL('image/png'); };
+    if (typeof c.toBlob !== 'function' || typeof FileReader === 'undefined') return sync();
+    c.toBlob((blob) => {
+      if (!blob) return sync();
+      const reader = new FileReader();
+      reader.onload = () => { img.src = reader.result; };
+      reader.onerror = sync;
+      reader.readAsDataURL(blob);
+    }, 'image/png');
   });
 }
 
+// Text renders still on their way (the PNG encode is asynchronous); tests wait for this to reach 0.
+let textRendersPending = 0;
 async function applyTextDesign() {
   const t = (AppState.text || '').trim();
   if (!t) return;
   const renderId = ++AppState.textRenderId;
-  if(typeof selectedFontReady!=='undefined')await selectedFontReady;
-  if(renderId!==AppState.textRenderId)return;
-  const img = await renderTextToImage(t);
-  if (renderId !== AppState.textRenderId || t !== (AppState.text || '').trim()) return;
-  setDesignImage(img, 'text:' + t.slice(0, 24));
+  textRendersPending++;
+  try {
+    if(typeof selectedFontReady!=='undefined')await selectedFontReady;
+    if(renderId!==AppState.textRenderId)return;
+    const img = await renderTextToImage(t);
+    if (!img) return;
+    if (renderId !== AppState.textRenderId || t !== (AppState.text || '').trim()) return;
+    setDesignImage(img, 'text:' + t.slice(0, 24));
+  } finally {
+    textRendersPending--;
+  }
 }
 
 // ---------- Image load / transform ----------
+// What people see for a design's source. Typed text is stored as "text:<words>" (projects and file names rely on
+// that prefix), so show it as the words instead.
+function sourceLabelForDisplay(label) {
+  const value = String(label || '');
+  return value.startsWith('text:') ? 'Text \u00b7 \u201c' + value.slice(5) + '\u201d' : value;
+}
+
 function setDesignImage(img, label) {
   AppState.image = img;
   AppState.imageName = label || 'image';
   AppState.sourceLabel = label || 'image';
   if (els.fileName) {
     els.fileName.style.display = '';
-    els.fileName.textContent = AppState.sourceLabel;
+    els.fileName.textContent = sourceLabelForDisplay(AppState.sourceLabel);
   }
+  // A cleaned-up logo sits on pure white: key that white out.
+  if (img && img.caviotPrepared) AppState.bgEnable = true;
   if (AppState.bgEnable) autoDetectBgColor(img);
   setEmptyState(false);
   scheduleRebuild(true);
@@ -192,41 +118,43 @@ function loadImageFile(file) {
   if (!file) return;
   const uploadSide=typeof activeDesignSide==='number'&&templateActive()?activeDesignSide:null;
   // Accept any image the browser can decode (PNG, JPG, WebP, GIF, HEIC on Safari); camera photos arrive as JPEG.
+  if (typeof Heic !== 'undefined' && Heic.looksLikeHeic(file)) {
+    loadHeicFile(file, uploadSide);
+    return;
+  }
   const looksLikeImage = /^image\//i.test(file.type || '') || (!file.type && /\.(png|jpe?g|webp|gif|heic|heif|avif|bmp)$/i.test(file.name || ''));
   if (!looksLikeImage) {
-    toast('Use a PNG or JPG image', 'error');
+    quietNote('image', 'Use a PNG, JPG or HEIC image');
     return;
   }
   if (file.size > MAX_IMAGE_BYTES) {
-    toast('Image is too large — maximum 20 MB', 'error');
+    quietNote('image', 'Image is too large — maximum 20 MB');
     return;
   }
   const url = URL.createObjectURL(file);
   const img = new Image();
   img.onload = () => {
     URL.revokeObjectURL(url);
-    const deliver = (image) => {
-      if(uploadSide!==null&&typeof receiveSideUpload==='function')receiveSideUpload(image,file.name||'image',uploadSide);else setDesignImage(image,file.name||'image');
-    };
+    const deliver = (image) => deliverLoadedImage(image, file.name || 'image', uploadSide);
     // Phones and tablets: large camera photos are scaled down instead of refused (iOS cannot draw canvases over
     // ~16 megapixels, and phones run short of memory well before that). Desktop keeps the 24 MP limit.
     const mobile = typeof CaviotDevice !== 'undefined' && (CaviotDevice.touch || CaviotDevice.tier === 'light') && (CaviotDevice.iOS || CaviotDevice.android || CaviotDevice.phone);
     const limit = mobile ? Math.min(MAX_IMAGE_PIXELS, CaviotDevice.limits.maxImagePixels) : MAX_IMAGE_PIXELS;
-    if (img.width * img.height > limit) {
-      if (!mobile) {
-        toast('Image dimensions are too large — use 24 megapixels or less', 'error');
-        return;
-      }
-      const scale = Math.sqrt(limit / (img.width * img.height)) * 0.999;
+    // Phones also cap the longest side (2,048 px): the relief is sampled at 1,024 px at most, and a decoded 12 MP
+    // photo would hold about 48 MB (plus its background-removal copies) for no visible gain.
+    const maxSide = mobile && CaviotDevice.device ? CaviotDevice.device.maxImageSide : Infinity;
+    const longSide = Math.max(img.width, img.height);
+    if (img.width * img.height > limit || longSide > maxSide) {
+      const scale = Math.min(Math.sqrt(limit / (img.width * img.height)) * 0.999, maxSide / longSide);
       const c = document.createElement('canvas');
       c.width = Math.max(1, Math.floor(img.width * scale));
       c.height = Math.max(1, Math.floor(img.height * scale));
       const ctx = c.getContext('2d');
-      if (!ctx) { toast('Not enough memory to read this photo — try a smaller image', 'error'); return; }
+      if (!ctx) { quietNote('image', 'Not enough memory to read this photo — try a smaller image'); return; }
       ctx.drawImage(img, 0, 0, c.width, c.height);
       const out = new Image();
-      out.onload = () => { toast('Large photo scaled to ' + c.width + '×' + c.height + ' for this device', 'success'); deliver(out); };
-      out.onerror = () => toast('Not enough memory to read this photo — try a smaller image', 'error');
+      out.onload = () => { toast('Large photo resized to ' + c.width + '×' + c.height + ' to save memory on this device', 'success'); deliver(out); };
+      out.onerror = () => quietNote('image', 'Not enough memory to read this photo — try a smaller image');
       out.src = c.toDataURL('image/png');
       return;
     }
@@ -234,9 +162,132 @@ function loadImageFile(file) {
   };
   img.onerror = () => {
     URL.revokeObjectURL(url);
-    toast('Could not read this image — use a PNG or JPG', 'error');
+    const sniff = file.slice ? file.slice(0, 64).arrayBuffer() : Promise.reject();
+    sniff.then((buf) => {
+      if (typeof Heic !== 'undefined' && Heic.isHeicBytes(new Uint8Array(buf))) loadHeicFile(file, uploadSide);
+      else quietNote('image', 'Could not read this image — use a PNG, JPG or HEIC');
+    }).catch(() => quietNote('image', 'Could not read this image — use a PNG, JPG or HEIC'));
   };
   img.src = url;
+}
+
+function deliverLoadedImage(image, name, uploadSide) {
+  prepareUpload(image, (ready) => {
+    if (uploadSide !== null && typeof receiveSideUpload === 'function') receiveSideUpload(ready, name, uploadSide);
+    else setDesignImage(ready, name);
+  });
+}
+
+// New uploads only: a logo is redrawn as crisp black artwork on white (see image-prep.js); photos, cut-outs and
+// pixel art arrive unchanged. Any failure quietly keeps the original picture.
+function prepareUpload(image, done) {
+  let info = { kind: 'unchanged' };
+  const keep = () => {
+    lastUploadPrep = info;
+    done(image);
+  };
+  try {
+    if (typeof ImagePrep === 'undefined') return keep();
+    const w = image.naturalWidth || image.width, h = image.naturalHeight || image.height;
+    // Tiny pictures (an icon, a thumbnail) hold too few pixels to judge or redraw; the outline trace still
+    // smooths them on its own.
+    if (!(Math.max(w, h) >= 64 && Math.min(w, h) >= 16)) return keep();
+    if (typeof blockPixelSize === 'function' && blockPixelSize(image) >= 3) {
+      info = { kind: 'pixel art' };
+      return keep();
+    }
+    const s = Math.min(1, 256 / Math.max(w, h)), tw = Math.max(8, Math.round(w * s)), th = Math.max(8, Math.round(h * s));
+    const t = document.createElement('canvas');
+    t.width = tw;
+    t.height = th;
+    const tctx = t.getContext('2d', { willReadFrequently: true });
+    if (!tctx) return keep(); // no canvas memory: use the picture as uploaded
+    tctx.imageSmoothingQuality = 'high';
+    tctx.drawImage(image, 0, 0, tw, th);
+    info = ImagePrep.analyze(tctx.getImageData(0, 0, tw, th).data, tw, th);
+    t.width = t.height = 0;
+    if (info.kind !== 'logo') return keep();
+    const phone = typeof textDeviceLimits === 'function' && !!textDeviceLimits();
+    const size = ImagePrep.workingSize(w, h, phone);
+    const c = document.createElement('canvas');
+    c.width = size.w;
+    c.height = size.h;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return keep();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(image, 0, 0, size.w, size.h);
+    const id = ctx.getImageData(0, 0, size.w, size.h);
+    if (!ImagePrep.prepare(id.data, size.w, size.h, info, size.w / w)) {
+      info = { kind: 'unchanged', reason: 'no artwork left' };
+      return keep();
+    }
+    ctx.putImageData(id, 0, 0);
+    c.toBlob((blob) => {
+      if (!blob) return keep();
+      const out = new Image();
+      out.onload = () => {
+        out.caviotPrepared = info;
+        lastUploadPrep = info;
+        c.width = c.height = 0;
+        done(out);
+      };
+      out.onerror = keep;
+      out.src = URL.createObjectURL(blob);
+    }, 'image/png');
+  } catch (e) {
+    console.warn('Upload clean-up skipped; using the original picture.', e);
+    keep();
+  }
+}
+let lastUploadPrep = null;
+
+function downscalePhotoCanvas(canvas) {
+  const mobile = typeof CaviotDevice !== 'undefined' && (CaviotDevice.touch || CaviotDevice.tier === 'light') && (CaviotDevice.iOS || CaviotDevice.android || CaviotDevice.phone);
+  const limit = mobile ? Math.min(MAX_IMAGE_PIXELS, CaviotDevice.limits.maxImagePixels) : MAX_IMAGE_PIXELS;
+  const maxSide = mobile && CaviotDevice.device ? CaviotDevice.device.maxImageSide : Infinity;
+  const longSide = Math.max(canvas.width, canvas.height);
+  if (canvas.width * canvas.height <= limit && longSide <= maxSide) return canvas;
+  const scale = Math.min(Math.sqrt(limit / (canvas.width * canvas.height)) * 0.999, maxSide / longSide);
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.floor(canvas.width * scale));
+  c.height = Math.max(1, Math.floor(canvas.height * scale));
+  const ctx = c.getContext('2d');
+  if (!ctx) { quietNote('image', 'Not enough memory to read this photo — try a smaller image'); return null; }
+  ctx.drawImage(canvas, 0, 0, c.width, c.height);
+  canvas.width = canvas.height = 0;
+  toast('Large photo resized to ' + c.width + '×' + c.height + ' to save memory on this device', 'success');
+  return c;
+}
+
+async function loadHeicFile(file, uploadSide) {
+  if (file.size > MAX_IMAGE_BYTES) {
+    quietNote('image', 'Image is too large — maximum 20 MB');
+    return;
+  }
+  try {
+    toast('Reading HEIC photo…', 'success');
+    const decoded = await Heic.decodeFile(file);
+    const canvas = document.createElement('canvas');
+    if (decoded.bitmap) {
+      canvas.width = decoded.bitmap.width;
+      canvas.height = decoded.bitmap.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw Error('Not enough memory to read this photo — try a smaller image');
+      ctx.drawImage(decoded.bitmap, 0, 0);
+      if (typeof decoded.bitmap.close === 'function') decoded.bitmap.close();
+    } else {
+      canvas.width = decoded.width;
+      canvas.height = decoded.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw Error('Not enough memory to read this photo — try a smaller image');
+      ctx.putImageData(new ImageData(decoded.rgba, decoded.width, decoded.height), 0, 0);
+    }
+    const scaled = downscalePhotoCanvas(canvas);
+    if (scaled) deliverLoadedImage(scaled, file.name || 'photo.heic', uploadSide);
+  } catch (error) {
+    quietNote('image', (error && error.message) || 'Could not read this HEIC photo. Export a JPEG from the Photos app and try that.');
+  }
 }
 
 function transformImage(fn) {
@@ -245,6 +296,7 @@ function transformImage(fn) {
   const c = document.createElement('canvas');
   // fn decides dimensions
   const result = fn(img, c);
+  if (!result) return; // no canvas memory: the transform already said so quietly
   const out = new Image();
   out.onload = () => setDesignImage(out, AppState.imageName || 'image');
   out.src = result;
@@ -257,6 +309,7 @@ function rotateImage(deg) {
     if (deg % 180 === 0) { c.width = w; c.height = h; }
     else { c.width = h; c.height = w; }
     const ctx = c.getContext('2d');
+    if (!ctx) { quietNote('image', 'Not enough memory to rotate this image'); return null; }
     ctx.translate(c.width / 2, c.height / 2);
     ctx.rotate(rad);
     ctx.drawImage(img, -w / 2, -h / 2);
@@ -268,6 +321,7 @@ function flipImageH() {
   transformImage((img, c) => {
     c.width = img.width; c.height = img.height;
     const ctx = c.getContext('2d');
+    if (!ctx) { quietNote('image', 'Not enough memory to flip this image'); return null; }
     ctx.translate(c.width, 0);
     ctx.scale(-1, 1);
     ctx.drawImage(img, 0, 0);
@@ -275,98 +329,49 @@ function flipImageH() {
   });
 }
 
-// ---------- Simplified STL flatten import ----------
-function parseSTLPositions(buf) {
-  const view = new DataView(buf);
-  // Binary STL if size matches
-  if (buf.byteLength > 84) {
-    const triCount = view.getUint32(80, true);
-    const expected = 84 + triCount * 50;
-    if (expected === buf.byteLength && triCount > 0 && triCount <= MAX_STL_TRIANGLES) {
-      const positions = new Float32Array(triCount * 9);
-      let o = 84, p = 0;
-      for (let t = 0; t < triCount; t++) {
-        o += 12; // normal
-        for (let v = 0; v < 3; v++) {
-          positions[p++] = view.getFloat32(o, true); o += 4;
-          positions[p++] = view.getFloat32(o, true); o += 4;
-          positions[p++] = view.getFloat32(o, true); o += 4;
-        }
-        o += 2;
-      }
-      return positions;
-    }
-  }
-  // ASCII fallback
-  const text = new TextDecoder().decode(buf);
-  if (!/solid/i.test(text)) return null;
-  const re = /vertex\s+([-+eE0-9.]+)\s+([-+eE0-9.]+)\s+([-+eE0-9.]+)/g;
-  const arr = [];
-  let m;
-  while ((m = re.exec(text))) {
-    arr.push(parseFloat(m[1]), parseFloat(m[2]), parseFloat(m[3]));
-  }
-  return new Float32Array(arr);
+// ---------- Trace model into artwork (the deliberate "flatten" button) ----------
+// Importing or dropping a model loads it as the 3D shape (custom-template-ui.js). This button alone turns a model
+// into flat artwork: its top view (Z up, as slicers read STL) with every triangle filled (stl-flatten.js).
+// Problems are shown in a quiet note under the button, never a popup.
+function flattenNote(text, level) {
+  const el = document.getElementById('flattenStlNote');
+  if (!el) return;
+  el.textContent = text || '';
+  el.classList.toggle('bad', level === 'bad');
 }
-
-function importSTLFile(file) {
+async function importSTLFile(file) {
   if (!file) return;
-  if (file.size > MAX_STL_BYTES) {
-    toast('STL is too large — maximum 100 MB', 'error');
-    return;
-  }
-  const reader = new FileReader();
-  reader.onload = () => {
-    try {
-      const positions = parseSTLPositions(reader.result);
-      if (!positions || positions.length < 9) {
-        toast('Could not parse STL', 'error');
-        return;
-      }
-      const c = document.createElement('canvas');
-      const size = 256;
-      c.width = size; c.height = size;
-      // inline raster
-      let minX = Infinity, minY = Infinity, minZ = Infinity;
-      let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
-      for (let i = 0; i < positions.length; i += 3) {
-        minX = Math.min(minX, positions[i]); maxX = Math.max(maxX, positions[i]);
-        minY = Math.min(minY, positions[i + 1]); maxY = Math.max(maxY, positions[i + 1]);
-        minZ = Math.min(minZ, positions[i + 2]); maxZ = Math.max(maxZ, positions[i + 2]);
-      }
-      const ctx = c.getContext('2d');
-      const imgData = ctx.createImageData(size, size);
-      const heightBuf = new Float32Array(size * size);
-      heightBuf.fill(-Infinity);
-      const rx = maxX - minX || 1, rz = maxZ - minZ || 1, ry = maxY - minY || 1;
-      for (let i = 0; i < positions.length; i += 3) {
-        const u = Math.min(size - 1, Math.max(0, Math.floor(((positions[i] - minX) / rx) * (size - 1))));
-        const v = Math.min(size - 1, Math.max(0, Math.floor(((positions[i + 2] - minZ) / rz) * (size - 1))));
-        const h = (positions[i + 1] - minY) / ry;
-        const idx = v * size + u;
-        if (h > heightBuf[idx]) heightBuf[idx] = h;
-      }
-      for (let i = 0; i < heightBuf.length; i++) {
-        const h = heightBuf[i] === -Infinity ? 0 : heightBuf[i];
-        const g = Math.round(h * 255);
-        imgData.data[i * 4] = g;
-        imgData.data[i * 4 + 1] = g;
-        imgData.data[i * 4 + 2] = g;
-        imgData.data[i * 4 + 3] = heightBuf[i] === -Infinity ? 0 : 255;
-      }
-      ctx.putImageData(imgData, 0, 0);
-      const im = new Image();
-      im.onload = () => {
-        setDesignImage(im, 'stl:' + (file.name || 'import'));
-        toast('STL flattened to heightmap', 'success');
-      };
-      im.src = c.toDataURL('image/png');
-    } catch (e) {
-      console.error(e);
-      toast('STL import failed', 'error');
+  if (file.size > MAX_STL_BYTES) return flattenNote('That file is larger than 100 MB. Simplify it in your mesh tool first.', 'bad');
+  flattenNote('Tracing the model…');
+  try {
+    let buffer = await file.arrayBuffer();
+    if (typeof TemplateFormats !== 'undefined') {
+      const kind = TemplateFormats.detect(new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 4096)), file.name || '', file.size);
+      if (kind !== 'stl') buffer = TemplateFormats.toSTL(buffer, file.name || 'model').buffer;
     }
-  };
-  reader.readAsArrayBuffer(file);
+    const { soup } = CustomTemplate.parseSTL(buffer);
+    // Phones get a smaller picture (less memory); the relief is sampled at about 1,000 px at most anyway.
+    const light = typeof CaviotDevice !== 'undefined' && (CaviotDevice.tier === 'light' || CaviotDevice.phone);
+    const view = StlFlatten.topView(soup, { maxSide: light ? 512 : 768 });
+    if (!view.filled) return flattenNote('This model has nothing to trace from above.', 'bad');
+    const c = document.createElement('canvas');
+    c.width = view.width;
+    c.height = view.height;
+    const ctx = c.getContext('2d');
+    if (!ctx) return flattenNote('Not enough memory to make a picture from this model. Close other tabs and try again.', 'bad');
+    const img = ctx.createImageData(view.width, view.height);
+    img.data.set(StlFlatten.toRGBA(view));
+    ctx.putImageData(img, 0, 0);
+    const im = new Image();
+    im.onload = () => {
+      setDesignImage(im, 'Model top view');
+      flattenNote('Traced from above (' + view.size[0].toFixed(0) + ' × ' + view.size[1].toFixed(0) + ' mm).');
+    };
+    im.onerror = () => flattenNote('Could not make a picture from this model.', 'bad');
+    im.src = c.toDataURL('image/png');
+  } catch (e) {
+    flattenNote('Could not read this model: ' + (e && e.message ? e.message : 'unknown problem') , 'bad');
+  }
 }
 
 // ---------- Browser self-tests ----------

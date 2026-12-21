@@ -3,7 +3,7 @@
 'use strict';
 
 const MC = window.MeshCore;
-const APP_BUILD = '2026.09.21';
+const APP_BUILD = '2026.12.07'; // the one build label; desktop/package.json "version" must match (build-label-tests.mjs)
 const SETTINGS_KEY = 'icaviot.settings.v1';
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_IMAGE_PIXELS = 24 * 1024 * 1024;
@@ -26,8 +26,8 @@ const AppState = {
   detail: 400,             // export long-side
   fullPreview: false,
 
-  // Sleeve dims (Bic Maxi measured default)
-  preset: 'bic-template',
+  // Fitted cover dims (your measurements; personal mode starts on its own preset)
+  preset: (typeof CaviotLabels !== 'undefined' && CaviotLabels.personal && CaviotLabels.personal.defaultPreset) || 'custom',
   innerWidth: 25.5,
   innerDepth: 15.2,
   wall: 2.4,
@@ -50,9 +50,15 @@ const AppState = {
   // Design
   logoSizePct: 100,
   invert: true,            // light sticks out
+  reliefInvert: false,     // sleeve: the artwork sinks into a raised pad that follows its outline
   crisp: true,
   mirror: false,
-  silhouette: true,
+  silhouette: true,        // flat plate: trim to the design (text: letters only, or the outline backing below)
+  textBacking: 'none',     // flat text with trim on: 'none' | 'outline' | 'rounded' | 'bar' (trim off = solid plate)
+  logoPlate: '',           // flat logo: '' follows trim (outline or rectangle); 'none' is the logo with no plate
+  outlineMargin: 2,        // mm the outline / rounded / bar backing extends past the letters
+  patch: null,             // flat logo or text: patch / tag backing settings (patch-backing.js), null = the backings above
+  minFeature: 0,           // flat logo or text: drop specks and pinholes smaller than this many mm (0 = keep everything)
   smoothPasses: 0,
   edgeSmooth: 4,
 
@@ -71,6 +77,10 @@ const AppState = {
   // Runtime (not persisted)
   image: null,
   imageName: '',
+  // Photo-to-sleeve. Null means a logo or lettering, and the heightmap path is unchanged.
+  // photoSource is the original photo while a style is on, so the conversion can be undone.
+  photo: null,
+  photoSource: null,
   heightmap: null,
   hmRows: 0,
   hmCols: 0,
@@ -81,6 +91,8 @@ const AppState = {
   lastPreviewRes: 0,
   lastExportRes: 0,
   lastValidation: null,
+  lastTextRelief: null,    // info of the last sharp-lettering preview mesh (null when the grid was used)
+  lastTextReliefError: null,
   rebuildTimer: null,
   lastSilhouetteToast: 0,
   pickingBg: false,
@@ -115,8 +127,6 @@ const els = {
   letterThicknessIn: $('letterThicknessIn'),
   letterThicknessVal: $('letterThicknessVal'),
   textStretchField: $('textStretchField'),
-  openPatterns: $('openPatterns'),
-  openSTL: $('openSTL'),
   openFont: $('openFont'),
   openFontFolder: $('openFontFolder'),
   clearFont: $('clearFont'),
@@ -138,6 +148,8 @@ const els = {
   bgSoft: $('bgSoft'),
   crisp: $('crisp'),
   invert: $('invert'),
+  invertRelief: $('invertRelief'),
+  invertReliefHint: $('invertReliefHint'),
   mirror: $('mirror'),
   silhouette: $('silhouette'),
   resIn: $('resIn'),
@@ -205,10 +217,25 @@ const els = {
   statQuality: $('statQuality'),
   statQualityMode: $('statQualityMode'),
   toast: $('toast'),
-  patternModal: $('patternModal'),
-  patternModalClose: $('patternModalClose'),
-  patternGrid: $('patternGrid'),
 };
+
+// ---------- Status strip tooltips ----------
+// Long stat values ellipsize to fit narrow windows and iPads (studio.css); keep the full text reachable as a
+// tooltip. Fires only when a stat changes (a handful of times per rebuild), so it costs nothing per frame.
+(function syncStatTitles() {
+  const strip = document.querySelector('.status-strip');
+  if (!strip || typeof MutationObserver === 'undefined') return;
+  const sync = () => {
+    for (const v of strip.querySelectorAll('.stat-cell .v')) {
+      const t = v.textContent.trim();
+      // data-tip (a quiet fallback's reason) is added after the value.
+      const want = t === '—' ? '' : v.dataset.tip ? t + ' — ' + v.dataset.tip : t;
+      if (v.title !== want) v.title = want;
+    }
+  };
+  new MutationObserver(sync).observe(strip, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-tip'] });
+  sync();
+})();
 
 // ---------- Toast ----------
 let toastTimer = null;
@@ -218,6 +245,110 @@ function toast(msg, type) {
   els.toast.className = 'toast show ' + (type || '');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => els.toast.classList.remove('show'), 2600);
+}
+
+// ---------- Font note ----------
+// Font problems show as a small grey note under the lettering font picker instead of a popup. The note stays until the
+// user picks another font, imports fonts or removes fonts, so it cannot be missed the way a short popup can.
+function showFontNote(msg) {
+  const note = document.getElementById('fontNote');
+  if (!note) return;
+  const text = String(msg || '');
+  // Clear first so the same message twice in a row is announced again.
+  note.textContent = '';
+  if (text) note.textContent = text;
+}
+function clearFontNote() {
+  const note = document.getElementById('fontNote');
+  if (note && note.textContent) note.textContent = '';
+}
+
+// ---------- Inline notes ----------
+// Problems the user can fix (a wrong file type, a photo that is too big, an export still running, a template that did not
+// load) show as a small grey note beside the control they are about, the same quiet style as the font note, instead of
+// a red popup. A note is a polite live region, so screen readers announce it. It clears by itself on the user's next action
+// (a click, a key, a picked file, a drop or a paste), so it never lingers once the problem is dealt with. Only one note
+// shows at a time. Each slot lists where its note may sit, first visible spot wins; if none is on screen (a closed phone
+// sheet, a hidden panel) the note goes to the "bar" note under the top bar, and only without that to a popup, so a
+// message is never lost.
+const NOTE_SLOTS = {
+  image: ['#emptyStartNotes', '#uploadBtn'],
+  layers: ['#designSidesPanel .design-side-buttons'],
+  photo: ['#photoPanel .pill-toggle'],
+  model: ['.phone-own-sleeve', '#templateChoice'],
+  clean: [{ sel: '#bgPick', parent: true }],
+  trim: [{ sel: '#silhouette', parent: true }],
+  previewPicture: ['#savePreviewImage'],
+  resume: ['#phoneStartExtra'],
+  ready: ['#fileReadyHelp'],
+};
+const noteEls = {};
+let barNoteEl = null;
+// On screen means it has a size and sits inside the window: a closed phone sheet is slid off screen, not hidden.
+function onScreen(el) {
+  if (!el.getClientRects().length) return false;
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+}
+function noteHost(slot) {
+  for (const spec of NOTE_SLOTS[slot] || []) {
+    const sel = typeof spec === 'string' ? spec : spec.sel;
+    const anchor = document.querySelector(sel);
+    if (anchor && onScreen(anchor)) return spec.parent ? anchor.parentElement : anchor;
+  }
+  return null;
+}
+function makeNote(extra) {
+  const note = document.createElement('p');
+  note.className = 'font-note inline-note' + (extra ? ' ' + extra : '');
+  note.setAttribute('role', 'status');
+  note.setAttribute('aria-live', 'polite');
+  note.setAttribute('aria-atomic', 'true');
+  return note;
+}
+function clearQuietNotes() {
+  for (const note of [...Object.values(noteEls), barNoteEl]) if (note && note.textContent) note.textContent = '';
+}
+function quietNote(slot, msg) {
+  const text = String(msg || '').trim();
+  if (!text) return false;
+  if (typeof document === 'undefined' || !document.body) return false;
+  clearQuietNotes();
+  const host = slot === 'bar' ? null : noteHost(slot);
+  let note;
+  if (host) {
+    note = noteEls[slot];
+    if (!note || note.previousElementSibling !== host) {
+      if (note) note.remove();
+      note = noteEls[slot] = makeNote();
+      host.after(note);
+    }
+  } else {
+    // Fixed under the top bar: it overlays instead of pushing the page, so nothing jumps.
+    note = barNoteEl;
+    if (!note || !note.isConnected) {
+      note = barNoteEl = makeNote('bar-note');
+      document.body.appendChild(note);
+    }
+    const bar = document.querySelector('.topbar');
+    const rect = bar ? bar.getBoundingClientRect() : null;
+    note.style.top = (rect && rect.bottom > 0 ? Math.round(rect.bottom) + 6 : 56) + 'px';
+  }
+  // Clear first so the same message twice in a row is announced again.
+  note.textContent = '';
+  note.textContent = text;
+  // The phone mirrors status errors over the canvas; do not show the same words twice.
+  const mirror = document.querySelector('.phone-status');
+  if (mirror && mirror.textContent === text) mirror.classList.remove('show');
+  return true;
+}
+// The user's next action clears the note. Real user events only (isTrusted), so code that nudges a control never does.
+// Capture phase: it runs before the control's own handler, which may show a fresh note for the new problem.
+if (typeof document !== 'undefined') {
+  const quiet = (e) => {
+    if (e.isTrusted && !(e.type === 'keydown' && (e.key === 'Tab' || e.key === 'Shift' || e.key === 'Control' || e.key === 'Meta' || e.key === 'Alt'))) clearQuietNotes();
+  };
+  for (const type of ['pointerdown', 'keydown', 'change', 'input', 'drop', 'paste']) document.addEventListener(type, quiet, true);
 }
 
 // ---------- Settings persistence ----------
@@ -249,9 +380,15 @@ function collectSettings() {
     curveFalloff: AppState.curveFalloff,
     logoSizePct: AppState.logoSizePct,
     invert: AppState.invert,
+    reliefInvert: AppState.reliefInvert,
     crisp: AppState.crisp,
     mirror: AppState.mirror,
     silhouette: AppState.silhouette,
+    textBacking: AppState.textBacking,
+    logoPlate: AppState.logoPlate,
+    outlineMargin: AppState.outlineMargin,
+    patch: AppState.patch,
+    minFeature: AppState.minFeature,
     smoothPasses: AppState.smoothPasses,
     edgeSmooth: AppState.edgeSmooth,
     bgEnable: AppState.bgEnable,
@@ -261,10 +398,34 @@ function collectSettings() {
   };
 }
 
+// Outside personal mode there is no built-in sleeve (brand-labels.js): settings that name it show the relief
+// on its own instead, and the start screen asks for a shape. Personal mode keeps its built-in model as the default.
+function withoutBuiltinSleeve(s) {
+  if (s.templateId !== 'etsyfolger-v1' || typeof CaviotLabels === 'undefined' || CaviotLabels.builtinSleeve !== false) return false;
+  s.templateId = 'parametric';
+  if (s.mode === 'sleeve') s.mode = 'logo-only';
+  return true;
+}
+withoutBuiltinSleeve(AppState);
+
 function saveSettings() {
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(collectSettings()));
   } catch (_) { /* quota / private mode */ }
+}
+
+// Patch settings as saved: only the known fields, bounded (patch-backing.js normalize); anything else means no patch.
+function sanitizePatch(p) {
+  if (!p || typeof p !== 'object' || Array.isArray(p) || typeof PatchBacking === 'undefined') return null;
+  const n = PatchBacking.normalize(p);
+  if (!n) return null;
+  const out = { shape: n.shape, margin: n.margin, corner: n.corner, rim: n.rim, chamfer: n.chamfer, cut: n.cut };
+  out.sew = { on: !!n.sew, d: n.sew ? n.sew.d : (p.sew && +p.sew.d) || 1.2, spacing: n.sew ? n.sew.spacing : (p.sew && +p.sew.spacing) || 5, edge: n.sew ? n.sew.edge : 0 };
+  out.hang = { on: !!n.hang, d: n.hang ? n.hang.d : (p.hang && +p.hang.d) || 4 };
+  if (!(out.sew.d >= 0.6 && out.sew.d <= 4)) out.sew.d = 1.2;
+  if (!(out.sew.spacing >= 2.5 && out.sew.spacing <= 25)) out.sew.spacing = 5;
+  if (!(out.hang.d >= 2 && out.hang.d <= 12)) out.hang.d = 4;
+  return out;
 }
 
 function loadSettings(settingsOverride) {
@@ -279,7 +440,7 @@ function loadSettings(settingsOverride) {
       wall: [0.6, 5], sleeveHeight: [10, 200], tol: [0, 2], capThick: [0.6, 5],
       capHole: [0, 15], plateWidth: [10, 500], baseThickness: [0.4, 10],
       curveDiam: [20, 500], curveAngle: [-180, 180], curveFalloff: [0, 90],
-      logoSizePct: [10, 100], smoothPasses: [0, 3], edgeSmooth: [0, 10], bgTol: [0, 180],
+      logoSizePct: [10, 100], outlineMargin: [0.5, 10], minFeature: [0, 3], smoothPasses: [0, 3], edgeSmooth: [0, 10], bgTol: [0, 180],
       bgR: [0, 255], bgG: [0, 255], bgB: [0, 255],
     };
     Object.keys(s).forEach((k) => {
@@ -293,53 +454,25 @@ function loadSettings(settingsOverride) {
     });
     if (!['etsyfolger-v1','custom-stl','parametric'].includes(AppState.templateId)) AppState.templateId='etsyfolger-v1';
     if (!['sleeve', 'logo-only', 'flat'].includes(AppState.mode)) AppState.mode = 'sleeve';
+    withoutBuiltinSleeve(AppState);
     if (!['raised', 'carved'].includes(AppState.relief)) AppState.relief = 'raised';
+    if (!['none', 'outline', 'rounded', 'bar'].includes(AppState.textBacking)) AppState.textBacking = 'none';
+    if (AppState.logoPlate !== 'none') AppState.logoPlate = '';
+    AppState.patch = sanitizePatch(AppState.patch);
     if (![180, 360].includes(Number(AppState.wrapAngle))) AppState.wrapAngle = 180;
     if (!['horizontal', 'vertical', 'all'].includes(AppState.curveDirection)) AppState.curveDirection = 'horizontal';
   } catch (_) { /* ignore */ }
 }
 
-// ---------- Device presets ----------
-// innerWidth × innerDepth = sleeve cavity (device outer size).
-// sleeveHeight = wrap height along the device (mouthpiece often left free — shorten if needed).
+// ---------- Fitted cover presets ----------
+// innerWidth × innerDepth = cavity (object outer size); sleeveHeight = wrap height along the object.
 // tol = default looseness when selecting the preset (user can still tweak).
+// Personal mode (personal/personal.js) adds its own presets in front of these.
 const PRESETS = {
-  // Lighters
-  'bic-template': {
-    innerWidth: 25.5, innerDepth: 15.2, wall: 2.4, sleeveHeight: 72, tol: 0,
-    tip: 'Bic Maxi measured cavity. Fit ring recommended for first print.',
-  },
-  'bic-maxi': {
-    innerWidth: 24.0, innerDepth: 15.0, wall: 2.0, sleeveHeight: 72, tol: 0.2,
-    tip: 'Bic Maxi factory-style dims with a little looseness.',
-  },
-  'bic-mini': {
-    innerWidth: 20.5, innerDepth: 11.5, wall: 1.8, sleeveHeight: 58, tol: 0.2,
-    tip: 'Bic Mini lighter sleeve.',
-  },
-  // Geek Bar — published Pulse body 52.6 × 27.7 × 82.6 mm
-  'geek-bar-pulse': {
-    innerWidth: 52.6, innerDepth: 27.7, wall: 2.0, sleeveHeight: 78, tol: 0.3,
-    tip: 'Geek Bar Pulse body. Height leaves mouthpiece free (~78 mm). Fit-ring before full sleeve.',
-  },
-  // Pulse X is bulkier; dims are approximate — always fit-ring calibrate
-  'geek-bar-pulse-x': {
-    innerWidth: 54.0, innerDepth: 28.0, wall: 2.0, sleeveHeight: 88, tol: 0.35,
-    tip: 'Geek Bar Pulse X approximate body. Calibrate with a fit ring — batches vary.',
-  },
-  // Foger (often sold as Fogger) Switch Pro — pod cartridge / full kit
-  'foger-switch-pro': {
-    innerWidth: 51.4, innerDepth: 27.7, wall: 2.0, sleeveHeight: 90, tol: 0.3,
-    tip: 'Foger/Fogger Switch Pro disposable pod body (~51.4×27.7×96). Sleeve ~90 mm tall.',
-  },
-  'foger-switch-pro-full': {
-    innerWidth: 54.6, innerDepth: 27.7, wall: 2.0, sleeveHeight: 92, tol: 0.35,
-    tip: 'Foger/Fogger Switch Pro full kit envelope (~54.6×27.7×96). Wider for dock+pod stack.',
-  },
-  // Round
+  ...((typeof CaviotLabels !== 'undefined' && CaviotLabels.personal && CaviotLabels.personal.presets) || {}),
   'cylinder-25': {
     innerWidth: 25, innerDepth: 25, wall: 2.0, sleeveHeight: 80, tol: 0.3,
-    tip: 'Round 25 mm tube (pens, slim disposables).',
+    tip: 'Round 25 mm tube (pens, markers).',
   },
   'cylinder-32': {
     innerWidth: 32, innerDepth: 32, wall: 2.0, sleeveHeight: 100, tol: 0.3,
@@ -352,11 +485,11 @@ function updateDevicePresetTip(id) {
   if (!el) return;
   const p = PRESETS[id];
   if (p && p.tip) {
-    el.textContent = 'Starting dimensions only. Cavity is elliptical, not an exact device outline. Measure your device and print a fit ring before a full sleeve.';
+    el.textContent = (typeof CaviotLabels !== 'undefined' && CaviotLabels.personal && CaviotLabels.personal.presetTip) || 'Starting dimensions only. The cavity is elliptical, not an exact outline. Measure your object and print a fit ring before the full cover.';
   } else if (id === 'custom') {
-    el.innerHTML = 'Custom cavity — measure your device with calipers (W × D × height), then fit-ring test.';
+    el.innerHTML = 'Your measurements — measure the object with calipers (W × D × height), then fit-ring test.';
   } else {
-    el.innerHTML = 'Starting dimensions from the original tool; verify with calipers. Print a <strong>fit ring</strong> first — units vary by batch.';
+    el.innerHTML = 'Starting dimensions; verify with calipers. Print a <strong>fit ring</strong> first.';
   }
 }
 
@@ -376,6 +509,24 @@ function applyPreset(id) {
 }
 
 // ---------- Project AppState → UI ----------
+// The one "Invert relief" switch. On the sleeve it sinks the design into a raised pad that hugs its outline.
+// On flat plates and logo-only it swaps which parts stick out (light or dark).
+function reliefInvertOn() {
+  return typeof templateActive === 'function' && templateActive() ? !!AppState.reliefInvert : AppState.invert === false;
+}
+function toggleReliefInvert() {
+  const sleeve = typeof templateActive === 'function' && templateActive();
+  if (sleeve) AppState.reliefInvert = !AppState.reliefInvert;
+  else AppState.invert = !AppState.invert;
+  projectStateToUI();
+  scheduleRebuild();
+  saveSettings();
+  if (typeof dirty === 'function') dirty();
+  if (sleeve && AppState.reliefInvert && !AppState.bgEnable && AppState.image && !AppState.text) {
+    toast('Turn on Remove background so only the logo flips, not the whole picture.');
+  }
+}
+
 function projectStateToUI() {
   // Mode pills
   if (els.exportSleeve) els.exportSleeve.checked = AppState.mode === 'sleeve';
@@ -387,14 +538,27 @@ function projectStateToUI() {
   // Depth magnitude
   if (els.depthIn) els.depthIn.value = String(AppState.depthMm);
   if (els.depthVal) {
-    const arrow = AppState.relief === 'carved' ? '⬇' : '⬆';
+    const arrow = AppState.relief === 'carved' ? '↓' : '↑';
     els.depthVal.textContent = arrow + ' ' + AppState.depthMm.toFixed(2);
   }
+  document.querySelectorAll('.depth-preset').forEach((button) => {
+    button.setAttribute('aria-pressed', String(Math.abs(Number(button.dataset.depth) - AppState.depthMm) < 0.005));
+  });
   // Logo size
   if (els.imageScale) els.imageScale.value = String(AppState.logoSizePct);
   if (els.imageScaleVal) els.imageScaleVal.textContent = String(Math.round(AppState.logoSizePct));
   // Processing
   if (els.invert) els.invert.checked = AppState.invert;
+  if (els.invertRelief) {
+    const on = reliefInvertOn();
+    els.invertRelief.setAttribute('aria-pressed', String(on));
+    if (els.invertReliefHint) {
+      const sleeve = typeof templateActive === 'function' && templateActive();
+      els.invertReliefHint.textContent = on
+        ? (sleeve ? 'On: the design is sunk into a raised pad that follows its outline.' : 'On: dark parts stick out.')
+        : 'Swap what sticks out.';
+    }
+  }
   if (els.crisp) els.crisp.checked = AppState.crisp;
   if (els.mirror) els.mirror.checked = AppState.mirror;
   if (els.silhouette) els.silhouette.checked = AppState.silhouette;
@@ -567,12 +731,18 @@ function updateCustomFontUi(activeName) {
 
 async function activateCustomFonts(records, activeName) {
   if (!('FontFace' in window)) throw new Error('Custom fonts are not supported in this browser');
+  // Load every font first. If one is corrupt this throws before anything changes, so the fonts already in use
+  // (and the saved list) are left exactly as they were.
+  const faces = [];
+  for (let i = 0; i < records.length; i++) {
+    const face = new FontFace(fontFamilyForIndex(i), records[i].buffer);
+    await face.load();
+    faces.push(face);
+  }
   activeCustomFontFaces.forEach((face) => document.fonts.delete(face));
   activeCustomFontFaces = [];
   customFontRecords = records.slice();
-  for (let i = 0; i < customFontRecords.length; i++) {
-    const face = new FontFace(fontFamilyForIndex(i), customFontRecords[i].buffer);
-    await face.load();
+  for (const face of faces) {
     document.fonts.add(face);
     activeCustomFontFaces.push(face);
   }
@@ -584,17 +754,18 @@ async function activateCustomFonts(records, activeName) {
 }
 
 async function loadCustomFontFiles(files) {
+  clearFontNote();
   const accepted = Array.from(files || []).filter((file) => /\.(ttf|otf|woff2?)$/i.test(file.name || ''));
   if (!accepted.length) {
-    toast('Use TTF, OTF, WOFF, or WOFF2 fonts', 'error');
+    showFontNote('Use TTF, OTF, WOFF, or WOFF2 fonts');
     return;
   }
   if (accepted.some((file) => file.size > MAX_FONT_BYTES)) {
-    toast('Each font must be 10 MB or less', 'error');
+    showFontNote('Each font must be 10 MB or less');
     return;
   }
   if (accepted.length > MAX_FONT_COUNT || accepted.reduce((sum, file) => sum + file.size, 0) > MAX_FONT_TOTAL_BYTES) {
-    toast('Choose up to 100 fonts totaling 50 MB or less', 'error');
+    showFontNote('Choose up to 100 fonts totaling 50 MB or less');
     return;
   }
   try {
@@ -610,7 +781,7 @@ async function loadCustomFontFiles(files) {
     toast(incoming.length + (incoming.length === 1 ? ' font loaded' : ' fonts loaded'), 'success');
   } catch (e) {
     console.error(e);
-    toast('Could not load one or more fonts', 'error');
+    showFontNote('Could not load one or more fonts');
   }
 }
 
@@ -625,6 +796,7 @@ async function restoreCustomFont() {
 }
 
 async function clearCustomFont() {
+  clearFontNote();
   activeCustomFontFaces.forEach((face) => document.fonts.delete(face));
   activeCustomFontFaces = [];
   customFontRecords = [];

@@ -21,8 +21,9 @@ const CaviotPWA=(()=>{
   banner.innerHTML='<span>A new version of Caviot Studio is ready.</span><button type="button" class="btn btn-primary btn-sm" data-update="now">Reload</button><button type="button" class="btn btn-ghost btn-sm" data-update="later">Later</button>';
   document.body.appendChild(banner);
   banner.addEventListener('click',e=>{const act=e.target.closest('[data-update]')?.dataset.update;if(!act)return;
+    {const msg=banner.querySelector('span');if(msg&&msg.dataset.busy){msg.textContent='A new version of Caviot Studio is ready.';delete msg.dataset.busy}}
     if(act==='later'){banner.hidden=true;return}
-    if(typeof exportBusy!=='undefined'&&exportBusy){toast('Finish the export first, then reload.','error');return}
+    if(typeof exportBusy!=='undefined'&&exportBusy){const msg=banner.querySelector('span');if(msg){msg.textContent='Finish the export first, then press Reload.';msg.dataset.busy='1'}return}
     banner.hidden=true;state.waiting?.postMessage({type:'SKIP_WAITING'});});
   const offer=worker=>{state.waiting=worker;if(navigator.serviceWorker.controller)banner.hidden=false;};
   const track=reg=>{
@@ -35,7 +36,7 @@ const CaviotPWA=(()=>{
       const check=()=>reg.update().catch(()=>{});
       // Offline exports of smooth (non-sharp) designs need the 17 MB print surface. Fetch it once in the
       // background on fast unmetered-looking connections (the worker caches it); otherwise on first export.
-      const c=navigator.connection;if(c&&!c.saveData&&c.effectiveType==='4g'&&c.type!=='cellular')setTimeout(()=>{if(navigator.serviceWorker.controller)fetch('templates/ETSYFOLGER-print.mesh').then(r=>r.arrayBuffer()).catch(()=>{})},15000);
+      const c=navigator.connection,printSurface=typeof CaviotLabels!=='undefined'&&CaviotLabels.builtinSleeve?CaviotLabels.assets.surface('print'):'';if(printSurface&&c&&!c.saveData&&c.effectiveType==='4g'&&c.type!=='cellular')setTimeout(()=>{if(navigator.serviceWorker.controller)fetch(printSurface).then(r=>r.arrayBuffer()).catch(()=>{})},15000);
       setInterval(check,30*60*1000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')check()});
     }).catch(error=>console.warn('Offline support unavailable:',error.message));
   });

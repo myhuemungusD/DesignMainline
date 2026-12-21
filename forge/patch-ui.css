@@ -1,0 +1,133 @@
+/* Patch and tag backing controls (patch-ui.js). Shape chips reuse the radio + label pattern of .pill-toggle and
+   carry icon slots 44 to 49 (icons.js, docs/STUDIO-LAYOUT.md). Every control is visible; no menus. */
+.patch-panel {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--b1, rgba(255, 255, 255, 0.08));
+}
+.patch-panel[hidden],
+.patch-sub[hidden],
+.patch-colour[hidden],
+.patch-panel .field[hidden] {
+  display: none;
+}
+.text-backing.patch-on > #textBackingTip {
+  display: none;
+}
+.patch-presets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.patch-preset {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.patch-preset[aria-pressed='true'] {
+  background: var(--sh-accent-soft, rgba(255, 107, 0, 0.14));
+  border-color: var(--sh-accent, #ff6b00);
+  color: var(--sh-t1, #fff);
+}
+/* Positioned so the hidden radios stay inside the panel: focusing one must scroll the panel, never the page. */
+.patch-shapes {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.patch-shapes input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+  margin: 0;
+  pointer-events: none;
+}
+.patch-shapes label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-height: 56px;
+  padding: 8px 4px;
+  border: 1px solid var(--b1, rgba(255, 255, 255, 0.1));
+  border-radius: 8px;
+  background: var(--s3, rgba(255, 255, 255, 0.03));
+  color: var(--t2, #c1c0bb);
+  font-size: 12px;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+  user-select: none;
+}
+.patch-shapes label .sh-slot {
+  width: 24px;
+  height: 24px;
+}
+.patch-shapes label:hover {
+  color: var(--t1, #f7f6f2);
+}
+.patch-shapes input:checked + label {
+  border-color: var(--sh-accent, #ff6b00);
+  background: var(--sh-accent-soft, rgba(255, 107, 0, 0.14));
+  color: var(--t1, #f7f6f2);
+}
+.patch-shapes input:focus-visible + label {
+  outline: 2px solid var(--sh-accent, #ff6b00);
+  outline-offset: 1px;
+}
+.patch-rows {
+  display: grid;
+  gap: 6px;
+}
+.patch-panel .field {
+  margin: 0;
+}
+.patch-panel .check {
+  margin: 0;
+}
+.patch-sub {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding-left: 22px;
+}
+.patch-readout {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--t1, #f7f6f2);
+}
+.patch-colour {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--s3, rgba(255, 255, 255, 0.04));
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--t2, #c1c0bb);
+}
+.patch-colour p {
+  margin: 4px 0 0;
+}
+.patch-colour input[type='number'] {
+  width: 56px;
+  min-height: 28px;
+  padding: 2px 6px;
+  font: inherit;
+}
+#minFeatureField .muted-tip {
+  margin: 4px 0 0;
+}
+@media (max-width: 480px) {
+  .patch-shapes label {
+    min-height: 52px;
+  }
+  .patch-sub {
+    grid-template-columns: 1fr;
+    padding-left: 0;
+  }
+}

@@ -65,6 +65,46 @@ window.MeshCore = (function MeshCoreFactory() {
     return { triCount, zeroArea, boundary, nonManifold };
   }
 
+  /**
+   * Slicer pose, applied to exports only (the on-screen model stays Y-up). The studio builds Y-up (Three.js) with the
+   * flat back of a plate at y = 0 and the relief at +y; Cura, PrusaSlicer and Bambu Studio read Z up with the bed at
+   * Z = 0, so a raw export stands on its edge. Turning +90 degrees about X, (x, y, z) -> (x, -z, y), puts the back on
+   * the bed and the relief up. It is a proper rotation, so triangle winding and normals stay outward. The image keeps
+   * reading left to right from above (its top edge goes to +Y, the back of the bed).
+   * Then the model is dropped to Z = 0 and (unless centre is false) centred on X/Y. Only a real offset is applied, so
+   * an already-seated model keeps its exact coordinates. Edits `positions` in place and returns it.
+   */
+  function toBedPose(positions, options) {
+    const centre = !options || options.centre !== false;
+    const rotate = !options || options.rotate !== false;
+    const n = positions.length;
+    if (rotate) {
+      for (let i = 0; i < n; i += 3) {
+        const y = positions[i + 1];
+        positions[i + 1] = -positions[i + 2];
+        positions[i + 2] = y;
+      }
+    }
+    if (!n) return positions;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity;
+    for (let i = 0; i < n; i += 3) {
+      const x = positions[i], y = positions[i + 1], z = positions[i + 2];
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+      if (z < minZ) minZ = z;
+    }
+    const dx = centre ? -(minX + maxX) / 2 : 0, dy = centre ? -(minY + maxY) / 2 : 0, dz = -minZ;
+    const moveX = Math.abs(dx) > 1e-4, moveY = Math.abs(dy) > 1e-4, moveZ = Math.abs(dz) > 1e-4;
+    if (moveX || moveY || moveZ) {
+      for (let i = 0; i < n; i += 3) {
+        if (moveX) positions[i] += dx;
+        if (moveY) positions[i + 1] += dy;
+        if (moveZ) positions[i + 2] += dz;
+      }
+    }
+    return positions;
+  }
+
   /** Binary STL → ArrayBuffer */
   function exportSTL(positions, indices) {
     const triCount = indices.length / 3;
@@ -228,8 +268,16 @@ window.MeshCore = (function MeshCoreFactory() {
 
     const positions = [];
     const outerStart = 0;
+    // Sharp lettering (text-relief.js) supplies its own outer surface; the cavity, rims, cap and side walls below
+    // are shared. Without it the grid surface is built exactly as before.
+    let textOuter = null;
+    if (typeof o.textOuter === 'function') {
+      const thetaAt = (j) => (isFullWrap ? (j / cols) * 2 * Math.PI - Math.PI : -wrapAngleRad / 2 + (j / (cols - 1)) * wrapAngleRad) + thetaOffset;
+      textOuter = o.textOuter({ rows, cols, isFullWrap, colMax, thetaAt, innerR, wall, sleeveHeight, logoOnly, negative, maxHeight, minShell: MIN_LOGO_SHELL });
+      for (let k = 0; k < textOuter.positions.length; k++) positions.push(textOuter.positions[k]);
+    }
 
-    for (let i = 0; i < rows; i++) {
+    if (!textOuter) for (let i = 0; i < rows; i++) {
       const yAxial = (i / (rows - 1)) * sleeveHeight;
       for (let j = 0; j < cols; j++) {
         const theta = (isFullWrap
@@ -270,11 +318,12 @@ window.MeshCore = (function MeshCoreFactory() {
       }
     }
 
-    const oIdx = (i, j) => outerStart + i * cols + j;
+    const oIdx = textOuter ? textOuter.oIdx : (i, j) => outerStart + i * cols + j;
     const iIdx = (i, j) => innerStart + i * cols + j;
     const indices = [];
 
-    for (let i = 0; i < rows - 1; i++) {
+    if (textOuter) for (let k = 0; k < textOuter.indices.length; k++) indices.push(textOuter.indices[k]);
+    else for (let i = 0; i < rows - 1; i++) {
       for (let j = 0; j < colMax; j++) {
         const jn = colNext(j);
         const va = oIdx(i, j), vb = oIdx(i, jn), vc = oIdx(i + 1, jn), vd = oIdx(i + 1, j);
@@ -353,7 +402,8 @@ window.MeshCore = (function MeshCoreFactory() {
           const jn = colNext(j);
           const hAb = holeRingBotStart + j, hBb = holeRingBotStart + jn;
           const hAt = holeRingTopStart + j, hBt = holeRingTopStart + jn;
-          indices.push(hAb, hAt, hBt, hAb, hBt, hBb);
+          // Faces point into the hole (away from the floor's plastic), matching the two floor rings.
+          indices.push(hAb, hBt, hAt, hAb, hBb, hBt);
         }
       }
     }
@@ -369,6 +419,16 @@ window.MeshCore = (function MeshCoreFactory() {
         const iBot = iIdx(i, cols - 1), iTop = iIdx(i + 1, cols - 1);
         indices.push(oBot, oTop, iTop, oBot, iTop, iBot);
       }
+    }
+
+    // Column j runs with theta, which goes right to left seen from outside the sleeve, so artwork read
+    // backwards ("TOIVAC" for "CAVIOT") with Mirror off. Reflect across the front-back plane (x -> -x) and
+    // reverse every face so the normals still point outward. The cavity is symmetric, so only the artwork flips.
+    for (let k = 0; k < positions.length; k += 3) positions[k] = -positions[k];
+    for (let k = 0; k < indices.length; k += 3) {
+      const t = indices[k + 1];
+      indices[k + 1] = indices[k + 2];
+      indices[k + 2] = t;
     }
 
     return {
@@ -466,6 +526,15 @@ window.MeshCore = (function MeshCoreFactory() {
       curlPositions(positions, width, depth, curveDirection, curveRadius, curveAngle, curveFalloff);
     }
     return { positions, indices };
+  }
+
+  // True when splitting quad A,B,C,D along A-C leaves a (near) zero-area triangle in plan view and splitting
+  // along B-D does not.
+  function splitDegenerate(P, a, b, c, d) {
+    const area = (u, v, w) => Math.abs((P[v * 3] - P[u * 3]) * (P[w * 3 + 2] - P[u * 3 + 2]) - (P[v * 3 + 2] - P[u * 3 + 2]) * (P[w * 3] - P[u * 3]));
+    const ac = Math.min(area(a, c, b), area(a, d, c));
+    if (ac > 1e-6) return false;
+    return Math.min(area(a, d, b), area(d, c, b)) > ac;
   }
 
   function buildFlatWithMask(hm, mask, rows, cols, p) {
@@ -579,8 +648,15 @@ window.MeshCore = (function MeshCoreFactory() {
         const bB = botIdx[i * cols + j + 1];
         const bC = botIdx[(i + 1) * cols + j + 1];
         const bD = botIdx[(i + 1) * cols + j];
-        indices.push(tA, tC, tB, tA, tD, tC);
-        indices.push(bA, bB, bC, bA, bC, bD);
+        // Edge smoothing straightens staircases, which can make three corners of a boundary cell collinear.
+        // Split such a cell along its other diagonal so no zero-area face reaches the export check.
+        if (edgeSmooth > 0 && splitDegenerate(positions, tA, tB, tC, tD)) {
+          indices.push(tA, tD, tB, tD, tC, tB);
+          indices.push(bA, bB, bD, bB, bC, bD);
+        } else {
+          indices.push(tA, tC, tB, tA, tD, tC);
+          indices.push(bA, bB, bC, bA, bC, bD);
+        }
         if (!isMasked(i - 1, j)) indices.push(bA, tA, bB, tA, tB, bB);
         if (!isMasked(i + 1, j)) indices.push(bD, bC, tD, tD, bC, tC);
         if (!isMasked(i, j - 1)) indices.push(bA, bD, tA, tA, bD, tD);
@@ -603,6 +679,23 @@ window.MeshCore = (function MeshCoreFactory() {
    */
   function buildMesh(options) {
     const mode = options.mode || 'sleeve';
+    // Lettering with a traced outline (text-relief.js) is meshed from polygons. If that build fails its own
+    // closed-mesh check, the heightmap below is used instead and the reason is reported on the result.
+    let textError = null;
+    if (options.textRelief) {
+      const TR = typeof globalThis !== 'undefined' ? globalThis.TextRelief : undefined;
+      if (TR) {
+        try { return TR.build(options, api); } catch (error) { textError = (error && error.message) || String(error); }
+      } else textError = 'Lettering outlines are not available here.';
+    }
+    const mesh = buildMeshGrid(options, mode);
+    // A quiet outline (plain logos) was an upgrade over the grid, so its fallback is not reported as an error.
+    if (textError && options.textRelief.quiet) mesh.textReliefFallback = textError;
+    else if (textError) mesh.textReliefError = textError;
+    return mesh;
+  }
+
+  function buildMeshGrid(options, mode) {
     if (mode === 'flat') {
       return buildFlat(options);
     }
@@ -620,7 +713,7 @@ window.MeshCore = (function MeshCoreFactory() {
     return geo;
   }
 
-  return {
+  const api = {
     PREVIEW_MAX_DETAIL,
     MIN_LOGO_SHELL,
     getExportDetail,
@@ -628,12 +721,14 @@ window.MeshCore = (function MeshCoreFactory() {
     validateMesh,
     exportSTL,
     exportOBJ,
+    toBedPose,
     curlPositions,
     buildSleeve,
     buildFlat,
     buildMesh,
     toThreeGeometry,
   };
+  return api;
 })();
 /* END_MESHCORE */
 

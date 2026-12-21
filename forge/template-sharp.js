@@ -127,7 +127,11 @@ globalThis.SharpSleeve=(()=>{
    if(ridges.length){map=Float32Array.from(hm);const ramp=2*unit,rx=Math.ceil((minHalf+ramp)/dx)+1,ry=Math.ceil((minHalf+ramp)/dy)+1;
     for(let i=0;i<ridges.length;i+=2){const px=ridges[i],py=ridges[i+1],cx=Math.round(px/dx),cy=Math.round(py/dy);
      for(let y=Math.max(0,cy-ry);y<=Math.min(rows-1,cy+ry);y++)for(let x=Math.max(0,cx-rx);x<=Math.min(cols-1,cx+rx);x++){const ex=x*dx-px,ey=y*dy-py,v=INK_LEVEL+(minHalf-Math.sqrt(ex*ex+ey*ey))/ramp,k=y*cols+x;if(v>map[k])map[k]=Math.min(1,v)}}}}
-  const loops=traceLoops(map,cols,rows,dx,dy,INK_LEVEL).map(loop=>simplifyLoop(smoothLoop(loop,sourcePixel,unit*.5),unit*.05));
+  // Keyed artwork (a JPEG or opaque PNG whose background was removed) has compression ringing along every edge,
+  // one or two source pixels tall: smooth it at twice the source pixel. Specks and pinholes smaller than a 0.4 mm
+  // nozzle can print (under minIsland mm², default 0.5) are noise from the same keying and are dropped.
+  const smoothPixel=o.keyed?2*sourcePixel:sourcePixel,minIsland=o.keyed?Math.max(0,Number(o.minIsland??.5)||0):0;
+  const loops=traceLoops(map,cols,rows,dx,dy,INK_LEVEL).map(loop=>simplifyLoop(smoothLoop(loop,smoothPixel,unit*.5),unit*.05)).filter(loop=>{if(!minIsland)return true;let area=0;for(let i=0;i<loop.length;i++){const p=loop[i],q=loop[(i+1)%loop.length];area+=p[0]*q[1]-q[0]*p[1]}return Math.abs(area)/2>=minIsland});
   const n=cols*rows,dist=new Float32Array(n).fill(Infinity),band=3*pixel+minHalf;
   let inkSign=1,largest=0;for(const loop of loops){let area=0;for(let i=0;i<loop.length;i++){const p=loop[i],q=loop[(i+1)%loop.length];area+=p[0]*q[1]-q[0]*p[1]}if(Math.abs(area)>largest){largest=Math.abs(area);inkSign=area>0?1:-1}}
   // Exact distance to the smooth outline in a narrow band.
@@ -193,6 +197,9 @@ globalThis.SharpSleeve=(()=>{
   const nearTest=i=>!!outer[i]&&regions.some(d=>{const xy=SleeveTemplate.artworkPoint(view,i,d);if(!xy)return false;const [dx,dy]=xy;return Math.abs(dx*d.c+dy*d.s)<d.designWidth/2+2&&Math.abs(-dx*d.s+dy*d.c)<d.designHeight/2+2});
   const edgeDistance=[];
   const distanceToContour=i=>{if(edgeDistance[i]!==undefined)return edgeDistance[i];let nearest=Infinity;for(const d of regions){if(!d.contour)return 0;const xy=SleeveTemplate.artworkPoint(view,i,d);if(!xy)continue;const [dx,dy]=xy;nearest=Math.min(nearest,Math.abs(sampleDistance(d,(dx*d.c+dy*d.s)/d.designWidth+.5,.5-(-dx*d.s+dy*d.c)/d.designHeight)))}return edgeDistance[i]=nearest;};
+  // o.minArea (fallback for dense, sliver-heavy custom templates): faces already smaller than this are not split.
+  // Longest-edge splits multiply long thin triangles without making them any rounder, which is what overflows the budget.
+  const minArea=o.minArea>0?o.minArea:0;
   const splits=pairTable(tris.length/6),edge=(a,b)=>a<b?splits.get(a,b):splits.get(b,a);
   for(let pass=0;pass<12;pass++){
    if(pass)splits.clear();const touched=new Uint8Array(p.length/3);
@@ -200,6 +207,7 @@ globalThis.SharpSleeve=(()=>{
     // Keep the finest triangles only in a conservative band around contours.
     // Interiors retain a 0.5 mm surface mesh; the original sleeve is untouched.
     if(best<=.5){const d0=distanceToContour(t0),d1=distanceToContour(t1),d2=distanceToContour(t2);if(Math.min(d0,d1,d2)>best*1.5+spacing)continue}
+    if(minArea){const ux=p[t1*3]-p[t0*3],uy=p[t1*3+1]-p[t0*3+1],uz=p[t1*3+2]-p[t0*3+2],vx=p[t2*3]-p[t0*3],vy=p[t2*3+1]-p[t0*3+1],vz=p[t2*3+2]-p[t0*3+2];if((uy*vz-uz*vy)**2+(uz*vx-ux*vz)**2+(ux*vy-uy*vx)**2<4*minArea*minArea)continue}
     const i=p.length/3;if(a<b)splits.set(a,b,i);else splits.set(b,a,i);touched[a]=touched[b]=1;for(let k=0;k<3;k++){p.push((p[a*3+k]+p[b*3+k])/2);n.push((n[a*3+k]+n[b*3+k])/2)}const length=Math.hypot(n[i*3],n[i*3+1],n[i*3+2])||1;for(let k=0;k<3;k++)n[i*3+k]/=length;let du=uv[b]-uv[a];du-=Math.round(du/perimeter)*perimeter;uv.push((uv[a]+du/2+perimeter)%perimeter);distance.push(Math.min(distance[a],distance[b]));thickness.push(Math.min(thickness[a],thickness[b]));outer.push(outer[a]&&outer[b]?1:0);
    }
    if(!splits.size)break;if(p.length/3>(o.meshBudget||1400000)){const error=Error('Artwork needs more mesh detail than this browser can hold.');error.code='MESH_BUDGET';throw error;}// Faces go into a growable typed buffer (same order as before) instead of millions of Array pushes.
@@ -214,21 +222,23 @@ globalThis.SharpSleeve=(()=>{
  }
  function build(source,o){
   if(!(o.designs?.some(d=>d.heightmap)||o.heightmap)||!o.maxHeight)return SleeveTemplate.build(source,o);
-  const artwork=(o.designs||[o]).filter(d=>d.heightmap).map(d=>({...d,contour:contourField(d.sharp===false?{...d,smoothContours:false,heightmap:Float32Array.from(d.heightmap,v=>Math.min(1,v*500))}:d)}));
-  const p=refine(source,{...o,designs:artwork},o.sharpSpacing||.22),count=p.positions.length/3,field=new Float32Array(count),offsets=new Float32Array(count),values=Array.from(p.positions),amplitude=new Array(count).fill(0),indices=[],highIds=new Map(),cuts=new Map(),walls=[];
+  const artwork=(o.designs||[o]).map((d,ownerId)=>d.heightmap?{...d,ownerId,contour:contourField(d.sharp===false?{...d,smoothContours:false,heightmap:Float32Array.from(d.heightmap,v=>Math.min(1,v*500))}:d)}:null).filter(Boolean);
+  const p=refine(source,{...o,designs:artwork},o.sharpSpacing||.22),count=p.positions.length/3,field=new Float32Array(count),offsets=new Float32Array(count),values=Array.from(p.positions),amplitude=new Array(count).fill(0),own=new Uint8Array(count),owner=new Array(count).fill(0),indices=[],highIds=new Map(),cuts=new Map(),walls=[];
   const depth=Math.min(3,o.maxHeight),sign=o.negative?-1:1;let affected=0,clipped=0,safe=3;
   const designs=artwork.map(d=>{const rot=(d.designRotation||0)*Math.PI/180;return {...d,cs:SleeveTemplate.arcAt(p.chart,(d.designAngle||0)*Math.PI/180+Math.PI/2),c:Math.cos(rot),s:Math.sin(rot)}});
   const sample=(d,u,v)=>.5+sampleDistance(d,u,v);
   const strength=(d,u,v)=>{if(d.sharp!==false)return 1;if(u<0||u>1||v<0||v>1)return 0;const x=u*(d.cols-1),y=v*(d.rows-1),a=Math.floor(x),b=Math.floor(y),c=Math.min(a+1,d.cols-1),e=Math.min(b+1,d.rows-1),tx=x-a,ty=y-b;return (d.heightmap[b*d.cols+a]*(1-tx)+d.heightmap[b*d.cols+c]*tx)*(1-ty)+(d.heightmap[e*d.cols+a]*(1-tx)+d.heightmap[e*d.cols+c]*tx)*ty;};
   const affectedByDesign=designs.map(()=>0);
   for(let i=0;i<count;i++){if(!p.outer[i])continue;let value=-1000;
-   for(let j=0;j<designs.length;j++){const d=designs[j];const xy=SleeveTemplate.artworkPoint(p,i,d);if(!xy)continue;const [dx,dy]=xy;const v=sample(d,(dx*d.c+dy*d.s)/d.designWidth+.5,.5-(-dx*d.s+dy*d.c)/d.designHeight);value=Math.max(value,v);if(v>.5&&p.distance[i]>=1.199&&Number.isFinite(p.thickness[i])&&p.thickness[i]>=1.6)affectedByDesign[j]++;if(v>.5){const localDepth=Math.max(0,Math.min(3,d.maxHeight??depth))*strength(d,(dx*d.c+dy*d.s)/d.designWidth+.5,.5-(-dx*d.s+dy*d.c)/d.designHeight);offsets[i]=(d.negative??o.negative)?-localDepth:localDepth;if(offsets[i]<0&&localDepth>p.thickness[i]-.8+.001&&p.distance[i]>=1.199)throw Error('Deboss depth exceeds the wall allowance for one design. Reduce its depth.');}}
+   for(let j=0;j<designs.length;j++){const d=designs[j];const xy=SleeveTemplate.artworkPoint(p,i,d);if(!xy)continue;const [dx,dy]=xy;const v=sample(d,(dx*d.c+dy*d.s)/d.designWidth+.5,.5-(-dx*d.s+dy*d.c)/d.designHeight);value=Math.max(value,v);if(v>.5&&p.distance[i]>=1.199&&Number.isFinite(p.thickness[i])&&p.thickness[i]>=1.6)affectedByDesign[j]++;if(v>.5){own[i]=d.ownerId+1;const localDepth=Math.max(0,Math.min(3,d.maxHeight??depth))*strength(d,(dx*d.c+dy*d.s)/d.designWidth+.5,.5-(-dx*d.s+dy*d.c)/d.designHeight);offsets[i]=(d.negative??o.negative)?-localDepth:localDepth;if(offsets[i]<0&&localDepth>p.thickness[i]-.8+.001&&p.distance[i]>=1.199&&p.thickness[i]>=1.6)throw Error('Carve depth is deeper than the wall allows for one design. Reduce its depth.');}}
+   // Points on walls thinner than 1.6 mm (often hidden inner layers of a custom template under the visible surface)
+   // are clipped here, so the deboss allowance check above skips them instead of failing the whole build.
    if(value>0&&(p.distance[i]<1.199||!Number.isFinite(p.thickness[i])||p.thickness[i]<1.6)){value=0;clipped++}field[i]=Math.abs(value-.5)<1e-7?(value>.5?.500001:.499999):value;// nudge off .5 on its own side: offsets exist only above .5
   if(field[i]>.5){affected++;safe=Math.min(safe,p.thickness[i]-.8)}
   }
-  if(!o.designs&&o.negative&&depth>safe+.001)throw Error('Deboss is too deep here. Use '+Math.max(0,safe).toFixed(2)+' mm or less.');
-  const high=i=>{if(highIds.has(i))return highIds.get(i);const id=values.length/3;for(let k=0;k<3;k++)values.push(p.positions[i*3+k]+p.normals[i*3+k]*offsets[i]);amplitude.push(1);highIds.set(i,id);return id};
-  const cut=(a,b)=>{const edge=key(a,b);if(cuts.has(edge))return cuts.get(edge);const t=Math.max(.02,Math.min(.98,(.5-field[a])/(field[b]-field[a]))),base=[0,1,2].map(k=>p.positions[a*3+k]+t*(p.positions[b*3+k]-p.positions[a*3+k])),normal=[0,1,2].map(k=>p.normals[a*3+k]+t*(p.normals[b*3+k]-p.normals[a*3+k])),len=Math.hypot(...normal)||1,lo=values.length/3;values.push(...base);amplitude.push(0);const hi=values.length/3;values.push(...base.map((v,k)=>v+normal[k]/len*(field[a]>.5?offsets[a]:offsets[b])));amplitude.push(1);const result={lo,hi,cut:true};cuts.set(edge,result);return result};
+  if(!o.designs&&o.negative&&depth>safe+.001)throw Error('The carve is too deep here. Use '+Math.max(0,safe).toFixed(2)+' mm or less.');
+  const high=i=>{if(highIds.has(i))return highIds.get(i);const id=values.length/3;for(let k=0;k<3;k++)values.push(p.positions[i*3+k]+p.normals[i*3+k]*offsets[i]);amplitude.push(1);owner.push(own[i]);highIds.set(i,id);return id};
+  const cut=(a,b)=>{const edge=key(a,b);if(cuts.has(edge))return cuts.get(edge);const t=Math.max(.02,Math.min(.98,(.5-field[a])/(field[b]-field[a]))),base=[0,1,2].map(k=>p.positions[a*3+k]+t*(p.positions[b*3+k]-p.positions[a*3+k])),normal=[0,1,2].map(k=>p.normals[a*3+k]+t*(p.normals[b*3+k]-p.normals[a*3+k])),len=Math.hypot(...normal)||1,lo=values.length/3;values.push(...base);amplitude.push(0);owner.push(0);const hi=values.length/3;values.push(...base.map((v,k)=>v+normal[k]/len*(field[a]>.5?offsets[a]:offsets[b])));amplitude.push(1);owner.push(field[a]>.5?own[a]:own[b]);const result={lo,hi,cut:true};cuts.set(edge,result);return result};
   for(let f=0;f<p.indices.length;f+=3){const i0=p.indices[f],i1=p.indices[f+1],i2=p.indices[f+2],a0=field[i0]>.5,a1=field[i1]>.5,a2=field[i2]>.5;if(a0&&a1&&a2){const h0=high(i0),h1=high(i1);indices.push(h0,h1,high(i2));continue}if(!a0&&!a1&&!a2){indices.push(i0,i1,i2);continue}const ids=[i0,i1,i2],above=[a0,a1,a2];const hi=[],lo=[];
    for(let e=0;e<3;e++){const a=ids[e],b=ids[(e+1)%3];(above[e]?hi:lo).push({lo:a,hi:above[e]?high(a):a,cut:false});if(above[e]!==above[(e+1)%3]){const v=cut(a,b);hi.push(v);lo.push(v)}}
    for(const [polygon,side]of[[hi,'hi'],[lo,'lo']])for(let j=1;j<polygon.length-1;j++)indices.push(polygon[0][side],polygon[j][side],polygon[j+1][side]);
@@ -245,7 +255,7 @@ globalThis.SharpSleeve=(()=>{
     const ux=packed[b]-packed[a],uy=packed[b+1]-packed[a+1],uz=packed[b+2]-packed[a+2],vx=packed[c]-packed[a],vy=packed[c+1]-packed[a+1],vz=packed[c+2]-packed[a+2];
     const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,sliver=nx*nx+ny*ny+nz*nz<1e-12;
     // With o.weldSafe (custom templates) also collapse edges under 0.1 µm: STL importers weld nearby vertices, which
-    // would fold such faces. Off for ETSYFOLGER, whose established exports have no such edges and stay unchanged.
+    // would fold such faces. Off for the built-in model, whose established exports have no such edges and stay unchanged.
     const shortest=Math.min(ux*ux+uy*uy+uz*uz,vx*vx+vy*vy+vz*vz,(packed[c]-packed[b])**2+(packed[c+1]-packed[b+1])**2+(packed[c+2]-packed[b+2])**2);if(!sliver&&!(shortest<micro*micro))continue;const limit=sliver?.05:micro;
     const candidates=[];for(let j=0;j<3;j++){const x=clean[f+j],y=clean[f+(j+1)%3];if(amplitude[x]!==amplitude[y])continue;const length=Math.hypot(packed[x*3]-packed[y*3],packed[x*3+1]-packed[y*3+1],packed[x*3+2]-packed[y*3+2]);if(length<limit)candidates.push([Math.min(x,y),Math.max(x,y),length])}candidates.sort((a,b)=>a[2]-b[2]);for(const [a,b]of candidates)pairs.push([a,b]);
    }
@@ -258,7 +268,7 @@ globalThis.SharpSleeve=(()=>{
    const next=new Uint32Array(clean.length),nextWalls=new Set();let kept=0;for(let f=0;f<clean.length;f+=3){const x=to(clean[f]),y=to(clean[f+1]),z=to(clean[f+2]);if(x===y||y===z||x===z)continue;if(isWall[f/3]===1)nextWalls.add(kept/3);next[kept]=x;next[kept+1]=y;next[kept+2]=z;kept+=3}clean=next.subarray(0,kept);wallFaces=nextWalls;
   }
   clean=flipCollinear(packed,clean,wallFaces);
-  return{positions:packed,indices:new Uint32Array(clean),amplitude:new Float32Array(amplitude),walls:new Uint32Array([...wallFaces]),info:{affected,affectedByDesign,clipped,maxSafeDepth:safe,peakDepth:depth,spacing:p.spacing,perimeter:p.chart.perimeter,sharp:true}};
+  return{positions:packed,indices:new Uint32Array(clean),amplitude:new Float32Array(amplitude),owner:Uint8Array.from(owner),walls:new Uint32Array([...wallFaces]),info:{affected,affectedByDesign,clipped,maxSafeDepth:safe,peakDepth:depth,spacing:p.spacing,perimeter:p.chart.perimeter,sharp:true}};
  }
  // A face can still be collinear (a vertex lying on its opposite edge, all edges too long to collapse), which
  // happens on flat, axis-aligned facets of CAD meshes. Flip that longest edge with the neighbouring face: the
@@ -282,7 +292,18 @@ globalThis.SharpSleeve=(()=>{
  }
  function buildAdaptive(source,o){
   const requested=o.sharpSpacing||.22;let spacing=requested;
-  for(;;){try{const result=build(source,{...o,sharpSpacing:spacing});result.info.requestedSpacing=requested;result.info.adapted=spacing>requested;return result;}catch(error){if(error.code!=='MESH_BUDGET'||spacing>=.5)throw error;spacing=Math.min(.5,spacing*1.3);}}
+  const done=(result,extra)=>{result.info.requestedSpacing=requested;result.info.adapted=spacing>requested||!!extra;Object.assign(result.info,extra);return result};
+  const budget=error=>{if(error.code!=='MESH_BUDGET')throw error};
+  // 1. The requested outline spacing. The built-in sleeve keeps its earlier behaviour exactly: on a tight (phone) budget it
+  //    coarsens the spacing up to 0.5 mm. Imported templates go straight to step 2 instead, which keeps outlines finer there.
+  for(;;){try{return done(build(source,{...o,sharpSpacing:spacing}))}catch(error){budget(error);if(o.weldSafe||spacing>=.5)break;spacing=Math.min(.5,spacing*1.3)}}
+  if(o.weldSafe)spacing=requested;
+  // 2. Dense imported STLs: leave faces that are already small (area under a quarter of spacing squared) as they are,
+  //    so only round, coarse faces are split. The outlines keep the requested spacing wherever the mesh allows it.
+  //    If that still overflows, the spacing grows step by step (to 1 mm at most) instead of failing.
+  for(;;){try{return done(build(source,{...o,sharpSpacing:spacing,minArea:.25*spacing*spacing}),{dense:true})}catch(error){budget(error);if(spacing>=1)break;spacing=Math.min(1,spacing*1.3)}}
+  // 3. Last resort: the regular wrap (no outline refinement) always fits the mesh as it is.
+  spacing=requested;const result=SleeveTemplate.build(source,{...o,sharp:false,designs:o.designs?.map(d=>({...d,sharp:false}))});return done(result,{sharpFallback:true});
  }
  return{build,buildAdaptive,refine,contourField,pixelField,vectorField,traceLoops,sampleDistance,flipCollinear};
 })();

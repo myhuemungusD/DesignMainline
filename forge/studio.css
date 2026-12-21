@@ -15,8 +15,9 @@
     /* Text */
     --t1: #F4F2EE;
     --t2: #A8A6A0;
-    --t3: #6B6A65;
-    --t4: #46453F;
+    /* Secondary copy stays readable on the darkest surface (WCAG AA). */
+    --t3: #8C8983;
+    --t4: #6E6B66;
     /* Brand + signal */
     --accent: #FF6B00;
     --accent-hover: #FF8533;
@@ -37,7 +38,8 @@
     /* System font stacks keep the interface usable entirely offline. */
     --sans: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
     --mono: "Cascadia Mono", "SFMono-Regular", Consolas, ui-monospace, monospace;
-    --display: Impact, Haettenschweiler, "Arial Narrow Bold", var(--sans);
+    /* UI copy uses the platform system face; the wordmark is the only display treatment. */
+    --display: var(--sans);
     /* Layout */
     --topbar-h: 56px;
     --status-h: 36px;
@@ -54,7 +56,7 @@
     background: var(--s0);
     color: var(--t1);
     font-family: var(--sans);
-    font-size: 13px;
+    font-size: 14px;
     line-height: 1.45;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -69,7 +71,6 @@
     border-radius: 3px;
     background: rgba(0,0,0,0.18);
     margin-left: 4px;
-    opacity: 0.7;
   }
 
   /* ─── Shell ─── */
@@ -147,7 +148,7 @@
   .mode-pills label:hover { color: var(--t1); }
   .mode-pills input:checked + label {
     background: var(--s5);
-    color: var(--accent);
+    color: var(--t1);
     box-shadow: inset 0 0 0 1px var(--b2);
   }
   .mode-pills .glyph { opacity: 0.65; font-size: 11px; }
@@ -161,9 +162,9 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
-    height: 32px;
+    min-height: 44px;
     padding: 0 14px;
-    border-radius: 6px;
+    border-radius: 10px;
     font-size: 12.5px;
     font-weight: 500;
     border: 1px solid transparent;
@@ -173,9 +174,10 @@
     font-family: inherit;
   }
   .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn:focus-visible, .icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   .btn-primary {
     background: var(--accent);
-    color: #000;
+    color: #111214;
     font-weight: 600;
     box-shadow: 0 0 0 0 var(--accent-glow);
   }
@@ -183,9 +185,9 @@
     background: var(--accent-hover);
     box-shadow: 0 4px 14px -2px var(--accent-glow);
   }
-  .btn-primary:active:not(:disabled) { transform: translateY(1px); }
+  .btn-primary:active:not(:disabled) { transform: scale(0.97); filter: brightness(0.92); }
   .btn-ghost {
-    background: transparent;
+    background: var(--s3);
     color: var(--t2);
     border-color: var(--b2);
   }
@@ -194,7 +196,7 @@
     color: var(--t1);
     border-color: var(--b3);
   }
-  .btn-sm { height: 26px; padding: 0 10px; font-size: 11.5px; }
+  .btn-sm { min-height: 36px; height: 36px; padding: 0 10px; font-size: 11.5px; }
   .icon-btn {
     background: var(--s3);
     border: 1px solid var(--b1);
@@ -235,13 +237,13 @@
   }
   .panel:last-of-type { border-bottom: none; }
   .panel-label {
-    font-family: var(--mono);
-    font-size: 10px;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--t3);
+    font-family: var(--sans);
+    font-size: 13px;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--t2);
     margin-bottom: 10px;
-    font-weight: 500;
+    font-weight: 600;
   }
 
   /* ─── Fields ─── */
@@ -305,51 +307,99 @@
     padding-right: 26px;
   }
 
-  /* ─── Range sliders ─── */
+  /* ─── Range sliders ───
+     24px thumb on an 8px track. The input is taller than the track so a click
+     anywhere on the row hits the control (browsers jump the thumb there).
+     --fill is the active portion, set from the value in slider-ui.js. */
   .sidebar input[type=range] {
     -webkit-appearance: none;
     appearance: none;
     width: 100%;
-    height: 18px;
+    height: 36px;
     background: transparent;
     cursor: pointer;
     padding: 0;
-    margin: 0;
+    margin: 2px 0;
+    --fill: 0%;
+  }
+  .sidebar input[type=range]:focus { outline: none; }
+  .sidebar input[type=range]:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+    border-radius: 999px;
   }
   .sidebar input[type=range]::-webkit-slider-runnable-track {
-    height: 4px;
-    background: var(--s3);
-    border: 1px solid var(--b1);
-    border-radius: 3px;
+    height: 8px;
+    background: linear-gradient(90deg, var(--accent) var(--fill), var(--s4) var(--fill));
+    box-shadow: inset 0 0 0 1px var(--b2);
+    border-radius: 999px;
   }
   .sidebar input[type=range]::-webkit-slider-thumb {
     -webkit-appearance: none;
     appearance: none;
-    width: 14px; height: 14px;
-    background: var(--t1);
-    border: 2px solid var(--s1);
+    box-sizing: border-box;
+    width: 24px; height: 24px;
+    margin-top: -8px;
+    background: var(--accent);
+    border: 2px solid var(--s0);
     border-radius: 50%;
-    margin-top: -6px;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.4);
-    transition: transform 120ms ease, background 120ms ease;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.45);
+    cursor: grab;
+    transition: transform 120ms ease, background 120ms ease, box-shadow 120ms ease;
   }
-  .sidebar input[type=range]:hover::-webkit-slider-thumb { background: var(--accent); transform: scale(1.15); }
-  .sidebar input[type=range]:active::-webkit-slider-thumb { background: var(--accent); transform: scale(1.2); }
+  .sidebar input[type=range]:hover::-webkit-slider-thumb { background: var(--accent-hover); transform: scale(1.08); }
+  .sidebar input[type=range]:active::-webkit-slider-thumb { background: var(--accent-hover); transform: scale(1.14); cursor: grabbing; }
+  .sidebar input[type=range]:focus-visible::-webkit-slider-thumb {
+    box-shadow: 0 0 0 3px var(--s1), 0 0 0 6px var(--accent);
+  }
   .sidebar input[type=range]::-moz-range-track {
-    height: 4px;
-    background: var(--s3);
-    border: 1px solid var(--b1);
-    border-radius: 3px;
+    height: 8px;
+    background: var(--s4);
+    border: 1px solid var(--b2);
+    border-radius: 999px;
+  }
+  .sidebar input[type=range]::-moz-range-progress {
+    height: 8px;
+    background: var(--accent);
+    border-radius: 999px;
   }
   .sidebar input[type=range]::-moz-range-thumb {
-    width: 12px; height: 12px;
-    background: var(--t1);
-    border: 2px solid var(--s1);
+    box-sizing: border-box;
+    width: 24px; height: 24px;
+    background: var(--accent);
+    border: 2px solid var(--s0);
     border-radius: 50%;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.4);
-    transition: background 120ms ease, transform 120ms ease;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.45);
+    cursor: grab;
   }
-  .sidebar input[type=range]:hover::-moz-range-thumb { background: var(--accent); transform: scale(1.15); }
+  .sidebar input[type=range]:hover::-moz-range-thumb { background: var(--accent-hover); transform: scale(1.08); }
+  .sidebar input[type=range]:active::-moz-range-thumb { background: var(--accent-hover); transform: scale(1.14); }
+  .sidebar input[type=range]:focus-visible::-moz-range-thumb {
+    box-shadow: 0 0 0 3px var(--s1), 0 0 0 6px var(--accent);
+  }
+  .slider-readout-off {
+    position: absolute !important;
+    width: 1px !important; height: 1px !important;
+    padding: 0 !important; margin: -1px !important;
+    overflow: hidden !important; clip: rect(0,0,0,0) !important;
+    white-space: nowrap !important; border: 0 !important;
+  }
+  .sidebar input.slider-num { width: 5.2em; text-align: right; font-variant-numeric: tabular-nums; }
+  /* Beats the later .sidebar input[type=number] size in product.css, so Depth
+     and Logo size keep a large typeable figure instead of a small field. */
+  .sidebar .big-field-value input.slider-num-lg {
+    width: 4.6em; height: 36px; padding: 0 4px;
+    font-size: 22px; font-weight: 400; letter-spacing: -0.01em;
+    background: transparent; border-color: transparent; box-shadow: none;
+  }
+  .sidebar .big-field-value input.slider-num-lg:hover,
+  .sidebar .big-field-value input.slider-num-lg:focus {
+    background: var(--s4); border-color: var(--b2);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sidebar input[type=range]::-webkit-slider-thumb,
+    .sidebar input[type=range]::-moz-range-thumb { transition: none; }
+  }
 
   /* ─── Big slider (logo size, depth) ─── */
   .big-field { margin-bottom: 16px; }
@@ -361,12 +411,12 @@
     margin-bottom: 6px;
   }
   .big-field-label {
-    font-family: var(--mono);
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 0.14em;
-    color: var(--t3);
-    font-weight: 500;
+    font-family: var(--sans);
+    font-size: 13px;
+    text-transform: none;
+    letter-spacing: 0;
+    color: var(--t2);
+    font-weight: 600;
   }
   .big-field-value {
     font-family: var(--mono);
@@ -378,17 +428,7 @@
     font-weight: 400;
   }
   .big-field-value .unit { font-size: 12px; color: var(--t3); margin-left: 2px; }
-  .big-field input[type=range] { height: 22px; }
-  .big-field input[type=range]::-webkit-slider-runnable-track { height: 6px; }
-  .big-field input[type=range]::-webkit-slider-thumb {
-    width: 18px; height: 18px;
-    margin-top: -7px;
-    background: var(--accent);
-    border-color: var(--s1);
-    box-shadow: 0 1px 4px var(--accent-glow);
-  }
-  .big-field input[type=range]:hover::-webkit-slider-thumb,
-  .big-field input[type=range]:active::-webkit-slider-thumb { transform: scale(1.1); background: var(--accent); }
+  .big-field input[type=range]::-webkit-slider-thumb { box-shadow: 0 1px 4px var(--accent-glow); }
   .big-field-context {
     display: flex;
     justify-content: space-between;
@@ -399,6 +439,10 @@
     letter-spacing: 0.04em;
   }
   .big-field-context span:nth-child(2) { color: var(--t2); }
+  .depth-controls { display: grid; grid-template-columns: 44px 1fr 44px; gap: 6px; align-items: center; margin-top: 8px; }
+  .depth-presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+  .depth-preset { min-width: 0; padding: 0 4px; font-variant-numeric: tabular-nums; }
+  .depth-preset[aria-pressed="true"] { background: var(--s5); color: var(--t1); border-color: var(--b3); }
 
   /* ─── Pill toggle (Raised / Carved) ───
      Must be flex (not grid): hidden radios + labels are siblings. With
@@ -443,7 +487,7 @@
   .pill-toggle label:hover { color: var(--t1); }
   .pill-toggle input:checked + label {
     background: var(--s5);
-    color: var(--accent);
+    color: var(--t1);
     box-shadow: inset 0 0 0 1px var(--b2);
   }
   .pill-toggle input:focus-visible + label {
@@ -767,97 +811,11 @@
   .toast.error { border-color: var(--danger); color: var(--danger); }
   .toast.success { border-color: var(--success); color: var(--success); }
 
-  /* ─── Modal (override old) ─── */
-  .modal-overlay {
-    position: fixed;
-    inset: 0;
-    background: rgba(0,0,0,0.7);
-    backdrop-filter: blur(6px);
-    -webkit-backdrop-filter: blur(6px);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 300;
-    padding: 24px;
-  }
-  .modal-overlay.hidden { display: none; }
-  .modal-box {
-    background: var(--s1);
-    border: 1px solid var(--b2);
-    border-radius: 10px;
-    max-width: 720px;
-    width: 100%;
-    max-height: 86vh;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    box-shadow: 0 24px 60px rgba(0,0,0,0.6);
-  }
-  .modal-head {
-    padding: 14px 18px;
-    border-bottom: 1px solid var(--b1);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .modal-head h3 {
-    margin: 0;
-    font-size: 12px;
-    font-family: var(--mono);
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--t1);
-    font-weight: 500;
-  }
-  .modal-close {
-    background: transparent;
-    border: 1px solid var(--b2);
-    color: var(--t2);
-    width: 28px; height: 28px;
-    border-radius: 5px;
-    font-size: 16px;
-    cursor: pointer;
-    line-height: 1;
-    transition: color 140ms, border-color 140ms;
-    font-family: inherit;
-  }
-  .modal-close:hover { color: var(--accent); border-color: var(--accent); }
-  .modal-body { padding: 18px; overflow-y: auto; }
-  .pattern-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    gap: 10px;
-  }
-  .pattern-card {
-    background: var(--s2);
-    border: 1px solid var(--b1);
-    border-radius: 6px;
-    padding: 8px;
-    cursor: pointer;
-    text-align: center;
-    transition: border-color 140ms, transform 120ms ease;
-    user-select: none;
-  }
-  .pattern-card:hover { border-color: var(--accent); transform: translateY(-1px); }
-  .pattern-card canvas {
-    width: 100%;
-    aspect-ratio: 1;
-    background: #fff;
-    border-radius: 4px;
-    margin-bottom: 6px;
-    display: block;
-  }
-  .pattern-card .name { font-size: 12px; color: var(--t1); font-weight: 500; }
-  .pattern-card .desc { font-size: 10.5px; color: var(--t3); margin-top: 2px; line-height: 1.3; }
-
   /* ─── Utility ─── */
   .muted-tip { font-size: 11px; color: var(--t3); line-height: 1.45; margin: 6px 0 0; }
   details summary { cursor: pointer; font-size: 11px; color: var(--t3); padding: 4px 0; transition: color 140ms ease; }
   details summary:hover { color: var(--t1); }
   details > div { margin-top: 6px; display: grid; gap: 6px; }
-
-  /* Hide unused legacy nodes still in DOM */
-  #advancedToggle, #advancedContent, #stats { display: none !important; }
 
   /* Responsive: collapse sidebar on narrow viewports */
   @media (max-width: 900px) {
@@ -869,7 +827,7 @@
       padding: 0 10px 8px 14px;
       overflow: visible;
     }
-    .brand small, .brand .version-badge { display: none; }
+    .brand small { display: none; }
     .mobile-settings-btn { display: inline-flex; width: auto; padding: 0 10px; }
     .top-actions { gap: 5px; }
     .top-actions .btn { padding-left: 9px; padding-right: 9px; }
@@ -931,27 +889,37 @@
   .status-strip { overflow-x: auto; overflow-y: hidden; }
   #threeContainer > canvas { max-width: 100%; }
 
+  /* ─── Status strip fit (iPad portrait/landscape, narrow desktop windows) ───
+     Cells may shrink (min-width:0), so a long value used to spill past its own
+     box and print on top of the next label. Each value now ellipsizes inside
+     its cell (the full text stays in its title tooltip), the short numeric
+     cells and the right-hand links never shrink, and medium widths drop the
+     two least useful cells so the rest stay readable. Pure CSS: no layout work
+     in JS. Phones (≤760px) hide the strip in mobile.css; ≤900px keeps TRIS only
+     (template.css). */
+  .status-strip .stat-cell { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+  .status-strip .stat-cell .k { flex: none; }
+  .status-strip .stat-cell .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .status-strip .stat-cell:nth-child(2),
+  .status-strip .stat-cell:nth-child(3),
+  .status-strip .stat-cell:nth-child(4) { flex-shrink: 0; }
+  .status-strip .status-right { flex: none; white-space: nowrap; }
+  @media (max-width: 1440px) { .status-strip { gap: 16px; } }
+  @media (min-width: 901px) and (max-width: 1180px) {
+    .status-strip .stat-cell:nth-child(2),
+    .status-strip .stat-cell:nth-child(4) { display: none; }
+    .status-strip { gap: 12px; padding: 0 12px; }
+    .status-strip .stat-cell { gap: 5px; }
+  }
+
   /* Busy state while the heightmap / mesh rebuilds */
   body.is-rebuilding { cursor: progress; }
   body.is-rebuilding .sidebar { pointer-events: none; opacity: 0.92; }
   .stat-cell .v.warn { color: var(--warning); }
-  .stat-cell .v.preview-tag { color: var(--warning); }
-  .stat-cell .v.export-tag { color: var(--success); }
 
 
 
 /* v2 extras */
-.version-badge {
-  font-family: var(--mono);
-  font-size: 9px;
-  letter-spacing: 0.12em;
-  color: var(--accent);
-  border: 1px solid rgba(255,107,0,0.35);
-  padding: 2px 6px;
-  border-radius: 4px;
-  margin-left: 6px;
-  vertical-align: middle;
-}
 .fit-ring-btn {
   width: 100%;
   margin-top: 8px;
@@ -997,20 +965,11 @@ details.adv[open] > summary::before { content: '▾ '; }
 }
 .orient-pills input { position: absolute; opacity: 0; pointer-events: none; }
 .orient-pills input:checked + label {
-  border-color: rgba(255,107,0,0.45);
-  color: var(--accent);
-  background: var(--accent-soft);
+  border-color: var(--b3);
+  color: var(--t1);
+  background: var(--s5);
 }
 
-/* Pattern cards */
-.pattern-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-.pattern-card {
-  display: flex; flex-direction: column; gap: 6px; align-items: center;
-  background: var(--s3); border: 1px solid var(--b1); border-radius: 8px;
-  padding: 8px; cursor: pointer; color: var(--t2); font-size: 11px;
-}
-.pattern-card:hover { border-color: var(--accent); color: var(--t1); }
-.pattern-card canvas { width: 100%; border-radius: 4px; background: #111; }
 .drop.drag { border-color: var(--accent); background: var(--accent-soft); }
 body.is-rebuilding .canvas-meta .dot { background: var(--warning); }
 .filename { font-size: 11px; color: var(--t2); margin-top: 6px; word-break: break-all; }
@@ -1026,3 +985,55 @@ body.is-rebuilding .canvas-meta .dot { background: var(--warning); }
 .swatch { width: 18px; height: 18px; border-radius: 4px; border: 1px solid var(--b2); background: #fff; }
 .swatch-label { font-family: var(--mono); font-size: 11px; color: var(--t2); }
 
+
+/* Flat text prints (text-plate-ui.js) */
+.text-backing { margin: 4px 0 12px; }
+.text-backing[hidden], .text-backing .field[hidden], label.check[hidden] { display: none !important; }
+.text-backing .field { margin-top: 10px; }
+.text-backing .muted-tip { margin: 8px 0 0; }
+.pill-toggle.wrap { flex-wrap: wrap; }
+.pill-toggle.wrap label { flex: 1 1 40%; min-height: 32px; text-align: center; }
+.pill-toggle.wrap label[for=textBackingNone] { flex-basis: 100%; }
+@media (pointer: coarse), (max-width: 760px) {
+  .pill-toggle.wrap label { min-height: 44px; padding-top: 10px; padding-bottom: 10px; }
+}
+
+/* Top-bar context and status line (header-context.js) */
+.project-identity { flex: 0 0 auto; }
+.local-label { white-space: nowrap; }
+.project-context { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 18px; margin-left: 6px; }
+.context-label { flex: 0 1 auto; max-width: 42%; min-width: 0; font: 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--t3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.project-context #templateStatus { flex: 1 1 0; max-width: max-content; min-width: 0; margin: 0; padding: 0 0 0 18px; border: 0; border-left: 1px solid var(--b2); font-size: 12px; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.project-context #templateStatus:empty { display: none; }
+.project-context #templateStatus.error { color: var(--warning); font-weight: 600; }
+.project-context #templateStatus.error::before { content: '⚠ '; }
+body:not(.using-template) .project-context #templateStatus:not(.error) { display: none; }
+@media (max-width: 1100px) { .context-label, .local-label { display: none; } .project-context #templateStatus { border-left: 0; padding-left: 0; } }
+@media (max-width: 760px) { .project-context { display: none; } }
+
+/* Photo to sleeve */
+#photoPanel { margin-bottom: 4px; }
+#photoPanel .panel-label { margin-top: 0; }
+#photoAspect { width: 100%; margin: 8px 0; }
+.photo-subject { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.photo-crop.is-picking, #photoTap[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 2px; }
+.photo-crop.is-picking { cursor: crosshair; }
+.photo-crop, .photo-preview { width: 100%; height: auto; border-radius: 8px; background: #16171a; touch-action: none; }
+.photo-crop:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.photo-preview { image-rendering: pixelated; background: repeating-conic-gradient(#1c1d21 0% 25%, #26272c 0% 50%) 50% / 12px 12px; }
+.photo-warning { color: var(--warning); font-size: 12px; line-height: 1.45; margin: 8px 0; }
+.photo-warning:empty { display: none; }
+#photoTools[hidden] { display: none !important; }
+
+/* One switch that swaps what sticks out (sleeve: design sinks into a raised pad that follows its outline). */
+.invert-relief { width: 100%; min-height: 40px; margin-top: 10px; font-weight: 600; }
+.btn.invert-relief[aria-pressed="true"], .btn.invert-relief[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent); color: #101114; border-color: var(--accent); }
+.invert-relief-hint { margin: 6px 0 0; font-size: 12px; line-height: 1.45; color: var(--t3); }
+@media (pointer: coarse), (max-width: 760px) { .invert-relief { min-height: 44px; } }
+
+/* Quiet inline note under the lettering font picker for font problems (replaces font error popups).
+   Empty, it takes no space; long font names or messages wrap instead of widening the panel. */
+.font-note { margin: 6px 0 0; font-size: 12px; line-height: 1.4; color: var(--t2); overflow-wrap: anywhere; word-break: break-word; max-width: 100%; }
+.font-note:empty { display: none; }
+/* Inline notes share the font note's grey style. The bar note sits fixed under the top bar, so it never moves the page. */
+.bar-note { position: fixed; right: 12px; z-index: 60; max-width: min(420px, calc(100vw - 24px)); margin: 0; padding: 8px 12px; background: var(--s3, var(--s4)); border: 1px solid var(--b2); border-radius: 8px; }

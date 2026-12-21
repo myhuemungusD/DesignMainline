@@ -1,0 +1,21 @@
+manifold-3d 3.5.4
+https://github.com/elalish/manifold
+https://registry.npmjs.org/manifold-3d/-/manifold-3d-3.5.4.tgz (manifold.js, manifold.wasm)
+
+What this is
+Manifold is a geometry library for robust mesh booleans: every result it returns is a closed,
+oriented 2-manifold (watertight). Caviot Studio uses it in the Combine STLs editor
+(pieces-worker.js) to cut pieces with a plane (the cut face is capped) and to fuse pieces
+into one solid, and as the last-resort watertight remesh (Manifold.levelSet) for meshes the
+conservative repair cannot close. It is loaded only when needed and works offline.
+
+Licence
+Apache License 2.0, full text in LICENSE in this folder. Copyright the Manifold authors.
+
+Changes
+manifold.js is the published Emscripten build with three mechanical edits so it loads as a
+classic worker script (importScripts) on iPhone, Android, Mac and the web:
+  - "export default Module;" -> "globalThis.ManifoldModule=Module;"
+  - the Node.js-only createRequire branch removed (ENVIRONMENT_IS_NODE=false)
+  - import.meta.url -> globalThis.location.href
+manifold.wasm is byte-for-byte the published file.

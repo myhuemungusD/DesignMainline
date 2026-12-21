@@ -3,8 +3,8 @@
 <head><base href="/forge/">
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>Caviot Studio 2026.09.21 — Design it. Print it.</title>
-<meta name="description" content="Turn your images, patterns and lettering into custom 3D-printable sleeves and reliefs. Design locally, calibrate your fit, and export STL or OBJ." />
+<title>Caviot Studio — Design it. Print it.</title>
+<meta name="description" content="Turn any 2D image or lettering into a 3D relief and add it to any STL, OBJ or 3MF shape. Design locally and export STL, OBJ or multi-colour 3MF for your 3D printer." />
 <meta name="theme-color" content="#101114" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="icon" type="image/png" sizes="32x32" href="branding/icons/favicon-32.png" />
@@ -15,21 +15,22 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <meta name="format-detection" content="telephone=no" />
 <link rel="stylesheet" href="studio.css" />
-<link rel="stylesheet" href="product.css" /><link rel="stylesheet" href="template.css" /><link rel="stylesheet" href="mobile.css" />
+<link rel="stylesheet" href="product.css" /><link rel="stylesheet" href="template.css" /><link rel="stylesheet" href="mobile.css" /><link rel="stylesheet" href="phone-ui.css" /><link rel="stylesheet" href="studio-shell.css" />
+<link rel="stylesheet" href="patch-ui.css" />
 
 
 
 </head>
 <body>
 <div class="shell">
-<nav class="projectbar" aria-label="Project"><div class="project-identity"><span class="studio-mark">C</span><label for="projectName" class="sr-only">Project name</label><input id="projectName" value="Untitled design" maxlength="80" /><span class="local-label">LOCAL WORKSPACE</span></div><div class="project-actions"><button class="btn btn-ghost" id="saveProject">Save project</button><button class="btn btn-ghost" id="openProject">Open project</button><button class="btn btn-ghost" id="guideBtn">Guide</button><input type="file" id="projectFile" accept=".icaviot,application/json" hidden /></div></nav>
+<nav class="projectbar" aria-label="Project"><div class="project-identity"><span class="studio-mark">C</span><label for="projectName" class="sr-only">Project name</label><input id="projectName" value="Untitled design" maxlength="80" /><span class="local-label">LOCAL WORKSPACE</span></div><div class="project-context" id="projectContext"><span class="context-label" id="contextLabel">Your design</span><p id="templateStatus" role="status" aria-live="polite">Loading…</p></div><div class="project-actions"><button class="btn btn-ghost" id="saveProject">Save project</button><button class="btn btn-ghost" id="openProject">Open project</button><button class="btn btn-ghost" id="guideBtn">Guide</button><input type="file" id="projectFile" accept=".icaviot,application/json" hidden /></div></nav>
 
   <header class="topbar">
-    <a class="brand" href="#" aria-label="Caviot Studio build 2026.09.21"><span>CAVIOT</span><small>STUDIO</small><span class="version-badge">BUILD 2026.09.21</span></a>
+    <h1 class="sr-only">Caviot Studio</h1><a class="brand" href="#"><span>CAVIOT</span> <small>STUDIO</small></a>
 
     <div class="mode-pills" role="radiogroup" aria-label="Export mode">
       <input type="radio" id="exportSleeve" name="exportMode" value="sleeve" checked />
-      <label for="exportSleeve"><span class="glyph">▢</span> Sleeve</label>
+      <label for="exportSleeve"><span class="glyph">▢</span> <span class="mode-name">Wrap</span></label>
       <input type="radio" id="exportLogoOnly" name="exportMode" value="logo-only" />
       <label for="exportLogoOnly"><span class="glyph">◐</span> Logo only</label>
       <input type="radio" id="exportFlat" name="exportMode" value="flat" />
@@ -39,26 +40,27 @@
     <div class="top-actions">
       <button class="btn btn-ghost btn-sm mobile-settings-btn" id="mobileSettingsBtn" type="button" aria-controls="appSidebar" aria-expanded="false">Settings</button>
       <button class="btn btn-ghost btn-sm" id="downloadObjBtn" type="button" disabled>OBJ</button>
+      <button class="btn btn-ghost btn-sm" id="export3mfBtn" type="button" disabled hidden aria-label="3MF colour export (multi-colour)">3MF colour</button>
       <button class="btn btn-primary" id="generateBtn" type="button" disabled>Export STL <kbd>Ctrl/⌘E</kbd></button>
     </div>
   </header>
 
   <div class="app">
     <aside class="sidebar" id="appSidebar">
-      <input type="file" id="fileInput" accept="image/*" hidden />
-      <input type="file" id="stlInput" accept=".stl,model/stl" hidden />
+      <input type="file" id="fileInput" accept="image/*,.heic,.heif,image/heic,image/heif" hidden />
+      <input type="file" id="stlInput" accept=".stl,.obj,.3mf,model/stl,model/obj,model/3mf" hidden />
       <input type="file" id="fontInput" accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2" multiple hidden />
       <input type="file" id="fontFolderInput" accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2" webkitdirectory directory multiple hidden />
 
-      <section class="panel template-select-panel"><div class="panel-label">Sleeve template</div><label class="sr-only" for="templateChoice">Sleeve template</label><select id="templateChoice"><option value="etsyfolger-v1">ETSYFOLGER · your STL</option><option value="custom-stl">Custom STL · upload…</option><option value="parametric">Parametric sleeve presets</option></select><p class="muted-tip" id="templateDescription">Original cavity, openings and dimensions preserved.</p></section>
+      <section class="panel template-select-panel"><div class="panel-label">Model</div><label class="sr-only" for="templateChoice">Model</label><select id="templateChoice"><option value="custom-stl">Custom STL · upload…</option><option value="parametric">Fitted cover (your measurements)</option></select><p class="muted-tip" id="templateDescription">Original cavity, openings and dimensions preserved.</p></section>
       <!-- SOURCE -->
-      <section class="panel">
-        <div id="designSidesPanel"><div class="panel-label">Artwork on each side</div><div class="design-side-buttons" role="group" aria-label="Side to edit"><button class="btn btn-ghost" id="editSide0" type="button" aria-pressed="true">Front · empty</button><button class="btn btn-ghost" id="editSide1" type="button" aria-pressed="false">Back · empty</button></div><button class="btn btn-ghost btn-sm" id="copyDesignSide" type="button">Copy front to back</button><label class="check"><input type="checkbox" id="linkDesignSettings"><span>Link settings between sides</span></label><p class="muted-tip" id="sideLinkHelp">Click a logo to edit it. Each side has its own size, position and image settings.</p><p id="editingSideLabel">Editing front artwork</p></div><div class="panel-label">01 / Your design</div>
-        <div id="designSizing"><div class="panel-label">Size &amp; rotation · selected design</div><div id="placementFields"></div></div>
+      <section class="panel" aria-label="Your design">
+        <div id="designSidesPanel"><div class="panel-label">Artwork on each side</div><div class="design-side-buttons" role="group" aria-label="Side to edit"><button class="btn btn-ghost" id="editSide0" type="button" aria-pressed="true">Front · empty</button><button class="btn btn-ghost" id="editSide1" type="button" aria-pressed="false">Back · empty</button></div><button class="btn btn-ghost btn-sm" id="copyDesignSide" type="button">Copy front to back</button><label class="check"><input type="checkbox" id="linkDesignSettings"><span>Link settings between sides</span></label><p class="muted-tip" id="sideLinkHelp">Click a logo to edit it. Each side has its own size, position and image settings.</p><p id="editingSideLabel">Editing front artwork</p></div>
+        <div id="designSizing" role="group" aria-label="Size and rotation of the selected design"><div id="placementFields"></div></div>
         <div id="uploadBtn" class="drop" role="button" tabindex="0">
           <span class="glyph">▣</span>
           <strong>Drop or click image</strong>
-          <small>PNG · JPG<span class="desktop-only"> · Ctrl+V paste</span><span class="touch-only"> · photos or camera</span></small>
+          <small>PNG · JPG · HEIC<span class="desktop-only"> · Ctrl+V paste</span><span class="touch-only"> · photos or camera</span></small>
         </div>
         <div id="fileName" class="filename" style="display:none"></div>
         <div class="img-tools" id="imgTools" hidden>
@@ -66,10 +68,6 @@
           <button class="icon-btn" id="rot180" type="button" title="Rotate 180°" disabled>↻↻</button>
           <button class="icon-btn" id="rotCw" type="button" title="Rotate 90° CW" disabled>↻</button>
           <button class="icon-btn" id="flipH" type="button" title="Mirror horizontally" disabled>⇄</button>
-        </div>
-        <div class="source-actions">
-          <button class="btn btn-ghost btn-sm" id="openPatterns" type="button">Pattern</button>
-          <button class="btn btn-ghost btn-sm" id="openSTL" type="button" title="Use any STL file as the template for your artwork">Import STL template</button>
         </div>
         <div class="divider"></div>
         <input type="text" id="textInput" placeholder="Or type text…" maxlength="60" />
@@ -97,7 +95,9 @@
           <button class="btn btn-ghost btn-sm" id="clearFont" type="button" style="display:none">Remove fonts</button>
         </div>
         <label for="fontChoice" style="display:block;margin-top:12px;font-size:14px;font-weight:600">Lettering font</label>
-        <select id="fontChoice" aria-label="Lettering font" style="display:none;margin-top:8px"></select>
+        <select id="fontChoice" aria-label="Lettering font" aria-describedby="fontNote" style="display:none;margin-top:8px"></select>
+        <!-- Quiet inline note for font problems (replaces font error popups). Always in the page so screen readers announce changes. -->
+        <p id="fontNote" class="font-note" role="status" aria-live="polite" aria-atomic="true"></p>
         <div id="fontName" class="filename" style="display:none" aria-live="polite"></div>
       </section>
 
@@ -115,48 +115,47 @@
         <div class="big-field">
           <div class="big-field-row">
             <span class="big-field-label">Depth</span>
-            <span class="big-field-value"><span id="depthVal">⬆ 0.4</span><span class="unit"> mm</span></span>
+            <span class="big-field-value"><span id="depthVal">↑ 0.40</span><span class="unit"> mm</span></span>
           </div>
           <input type="range" id="depthIn" value="0.4" min="0.01" max="5" step="0.01" />
           <div class="big-field-context"><span>0.01 mm</span><span>magnitude</span><span>5 mm</span></div>
+          <div class="depth-controls" role="group" aria-label="Depth presets">
+            <button type="button" class="btn btn-ghost btn-sm depth-step" data-depth-step="-0.1" aria-label="Decrease depth">−</button>
+            <div class="depth-presets" role="group" aria-label="Common depth values">
+              <button type="button" class="btn btn-ghost btn-sm depth-preset" data-depth="0.4">0.4</button>
+              <button type="button" class="btn btn-ghost btn-sm depth-preset" data-depth="0.6">0.6</button>
+              <button type="button" class="btn btn-ghost btn-sm depth-preset" data-depth="0.8">0.8</button>
+              <button type="button" class="btn btn-ghost btn-sm depth-preset" data-depth="1.2">1.2</button>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm depth-step" data-depth-step="0.1" aria-label="Increase depth">＋</button>
+          </div>
         </div>
 
         <div class="pill-toggle" role="radiogroup" aria-label="Relief direction">
           <input type="radio" id="modeRaised" name="reliefMode" value="raised" checked />
-          <label for="modeRaised" title="Emboss outward from the sleeve (V)">↑ Emboss</label>
+          <label for="modeRaised" title="Raised outward from the surface (V)">↑ Raised</label>
           <input type="radio" id="modeCarved" name="reliefMode" value="carved" />
-          <label for="modeCarved" title="Deboss into the sleeve (C)">↓ Deboss</label>
+          <label for="modeCarved" title="Carved into the surface (C)">↓ Carved</label>
         </div>
+        <button type="button" class="btn btn-ghost invert-relief" id="invertRelief" aria-pressed="false" aria-describedby="invertReliefHint" title="Swap what sticks out: the raised parts sink and the area around them rises (I)">⇅ Invert relief</button>
+        <p class="invert-relief-hint" id="invertReliefHint">Swap what sticks out.</p>
       </section>
 
-      <section class="panel" id="templatePlacement"><div class="panel-label">03 / Place on the sleeve</div><button class="btn btn-ghost" id="moveDesign" aria-pressed="false" type="button">Move design on sleeve</button><p class="muted-tip"><span class="desktop-only">Hold the scroll wheel on a logo and drag to move it. Or turn this button on for left-button dragging.</span><span class="touch-only">Tap a design to select it, then drag it with one finger. Drag anywhere else to orbit; pinch to zoom; two fingers to pan.</span></p><label class="check"><input id="uniformDepth" type="checkbox" checked><span>Even depth (logos)</span></label><p class="muted-tip">Uses the artwork silhouette. Remove the background to isolate your logo.</p><div class="source-actions"><button class="btn btn-ghost btn-sm" id="centerDesign" type="button">Center on front</button><button class="btn btn-ghost btn-sm" id="clearDesign" type="button">Clear design</button></div><p id="templateStatus" role="status" aria-live="polite">Loading your sleeve…</p></section>
-      <!-- DEVICE (lighter / vape) -->
+      <section class="panel" id="templatePlacement"><div class="panel-label">Place on the model</div><button class="btn btn-ghost" id="moveDesign" aria-pressed="false" type="button">Move design</button><p class="muted-tip"><span class="desktop-only">Hold the scroll wheel on a logo and drag to move it. Or turn this button on for left-button dragging.</span><span class="touch-only">Tap a design to select it, then drag it with one finger. Drag anywhere else to orbit; pinch to zoom; two fingers to pan.</span></p><label class="check"><input id="uniformDepth" type="checkbox" checked><span>Even depth (logos)</span></label><p class="muted-tip">Uses the artwork silhouette. Remove the background to isolate your logo.</p><div class="source-actions" id="templateStatusHome"><button class="btn btn-ghost btn-sm" id="centerDesign" type="button">Center on front</button><button class="btn btn-ghost btn-sm" id="clearDesign" type="button">Clear design</button></div></section>
+      <!-- DEVICE PRESETS -->
       <section class="panel" id="sleevePanel">
-        <div class="panel-label">03 / Size &amp; fit</div>
+        <div class="panel-label">Size &amp; fit</div>
         <div class="field">
-          <select id="lighterChoice" aria-label="Device template">
-            <optgroup label="Lighters">
-              <option value="bic-template" selected>Bic Maxi — starting dimensions (25.5×15.2×72)</option>
-              <option value="bic-maxi">Bic Maxi — alternate dimensions</option>
-              <option value="bic-mini">Bic Mini lighter</option>
-            </optgroup>
-            <optgroup label="Vapes — Geek Bar">
-              <option value="geek-bar-pulse">Geek Bar Pulse (52.6×27.7×82.6)</option>
-              <option value="geek-bar-pulse-x">Geek Bar Pulse X (approx 54×28×95)</option>
-            </optgroup>
-            <optgroup label="Vapes — Foger / Fogger">
-              <option value="foger-switch-pro">Foger Switch Pro — pod body (51.4×27.7×96)</option>
-              <option value="foger-switch-pro-full">Foger Switch Pro — full kit (54.6×27.7×96)</option>
-            </optgroup>
-            <optgroup label="Round / other">
+          <select id="lighterChoice" aria-label="Size preset">
+            <option value="custom" selected>Your measurements</option>
+            <optgroup label="Round">
               <option value="cylinder-25">Round tube — 25mm OD</option>
               <option value="cylinder-32">Round tube — 32mm OD</option>
-              <option value="custom">Custom dimensions</option>
             </optgroup>
           </select>
         </div>
         <p class="muted-tip" id="devicePresetTip" style="margin:6px 0 0">
-          Factory outer sizes used as sleeve cavity. Print a <strong>fit ring</strong> first — vapes vary by batch.
+          Measure the object with calipers and enter its size. Print a <strong>fit ring</strong> first.
         </p>
         <div class="field-row">
           <div class="field">
@@ -173,7 +172,7 @@
           <input type="range" id="wrapWall" value="2.4" min="0.6" max="5" step="0.1" />
         </div>
         <div class="field">
-          <div class="field-label">Sleeve height <span class="v"><span id="wrapHeightVal">72</span> mm</span></div>
+          <div class="field-label">Height <span class="v"><span id="wrapHeightVal">72</span> mm</span></div>
           <input type="range" id="wrapHeight" value="72" min="10" max="200" step="1" />
         </div>
         <div class="field">
@@ -184,12 +183,12 @@
         <div class="field-label" style="margin-top:8px">Print orientation</div>
         <div class="orient-pills" role="radiogroup" aria-label="Print orientation">
           <input type="radio" id="orientFlat" name="orient" value="flat" checked />
-          <label for="orientFlat">Half sleeve (180°)</label>
+          <label for="orientFlat">Half (180°)</label>
           <input type="radio" id="orientWhole" name="orient" value="whole" />
           <label for="orientWhole">Whole (360°)</label>
         </div>
 
-        <button class="btn fit-ring-btn" id="fitRingBtn" type="button" title="Export a 5mm plain calibration sleeve">
+        <button class="btn fit-ring-btn" id="fitRingBtn" type="button" title="Export a 5mm plain calibration ring">
           Fit ring export (5 mm)
         </button>
 
@@ -217,6 +216,26 @@
       <!-- FLAT PLATE -->
       <section class="panel" id="flatPanel" style="display:none">
         <div class="panel-label">Flat plate size</div>
+        <div id="textBackingField" class="text-backing" hidden>
+          <div class="field-label" id="textBackingLabel">Backing behind the text</div>
+          <div class="pill-toggle wrap" role="radiogroup" aria-labelledby="textBackingLabel">
+            <input type="radio" name="textBacking" id="textBackingOutline" value="outline" />
+            <label for="textBackingOutline" title="A thin backing that follows the letters, joined into one piece">Outline</label>
+            <input type="radio" name="textBacking" id="textBackingRounded" value="rounded" />
+            <label for="textBackingRounded" title="A rounded rectangle around the text">Rounded rectangle</label>
+            <input type="radio" name="textBacking" id="textBackingBar" value="bar" />
+            <label for="textBackingBar" title="The letters joined by a bar along the baseline">Connector bar</label>
+            <input type="radio" name="textBacking" id="textBackingSolid" value="solid" />
+            <label for="textBackingSolid" title="The full rectangular plate (Width x the text's proportions)">Solid plate</label>
+            <input type="radio" name="textBacking" id="textBackingNone" value="none" />
+            <label for="textBackingNone" title="Only the letters, lying flat on the bed">None · letters only</label>
+          </div>
+          <div class="field" id="outlineMarginField" hidden>
+            <div class="field-label"><label for="outlineMarginIn">Backing margin</label> <span class="v"><span id="outlineMarginVal">2.0</span> mm</span></div>
+            <input type="range" id="outlineMarginIn" value="2" min="0.5" max="10" step="0.1" aria-describedby="textBackingTip" />
+          </div>
+          <p class="muted-tip" id="textBackingTip" role="status" aria-live="polite"></p>
+        </div>
         <div class="field-row">
           <div class="field">
             <div class="field-label">Width <span class="v"><span id="widthVal">100</span> mm</span></div>
@@ -265,6 +284,87 @@
       <!-- IMAGE PROCESSING -->
       <section class="panel">
         <div class="panel-label">Image processing</div>
+        <div id="photoPanel">
+          <div class="panel-label">Photo to relief</div>
+          <p class="muted-tip">Shadow is the usual photo style: one solid shape of the subject. It stays off until you choose it, so a logo is unchanged. The original photo is kept.</p>
+          <div class="pill-toggle wrap" role="radiogroup" aria-label="Photo style">
+            <input type="radio" name="photoStyle" id="photoStyleShadow" value="shadow" />
+            <label for="photoStyleShadow" title="One solid shape of the subject. This is the usual photo style.">Shadow</label>
+            <input type="radio" name="photoStyle" id="photoStyleOff" value="off" checked />
+            <label for="photoStyleOff">Off</label>
+            <input type="radio" name="photoStyle" id="photoStyleSilhouette" value="silhouette" />
+            <label for="photoStyleSilhouette" title="One solid shape">Bold silhouette</label>
+            <input type="radio" name="photoStyle" id="photoStyleLine" value="line" />
+            <label for="photoStyleLine" title="Outlines thickened for the nozzle">Line art</label>
+            <input type="radio" name="photoStyle" id="photoStylePoster" value="poster" />
+            <label for="photoStylePoster" title="Three heights">3-level relief</label>
+            <input type="radio" name="photoStyle" id="photoStyleSmooth" value="smooth" />
+            <label for="photoStyleSmooth" title="Gray tones for a face or a pet">Smooth relief</label>
+            <input type="radio" name="photoStyle" id="photoStyleLithophane" value="lithophane" />
+            <label for="photoStyleLithophane" title="Thickness map for a back-lit plate">Lithophane</label>
+          </div>
+          <div id="photoTools" hidden>
+            <p class="muted-tip" id="photoTip"></p>
+            <p id="photoWarning" class="photo-warning" role="status" aria-live="polite"></p>
+            <select id="photoAspect" aria-label="Crop shape">
+              <option value="free">Crop · free</option>
+              <option value="square">Crop · square</option>
+              <option value="sleeve">Crop · front face</option>
+              <option value="portrait">Crop · portrait 3:4</option>
+              <option value="landscape">Crop · landscape 4:3</option>
+            </select>
+            <canvas id="photoCrop" class="photo-crop" tabindex="0" role="application" aria-label="Crop the photo" aria-describedby="photoCropHelp"></canvas>
+            <p class="muted-tip" id="photoCropHelp">Arrow keys move the crop. Shift+arrow keys resize it.</p>
+            <div class="photo-subject">
+              <button class="btn btn-ghost btn-sm" id="photoFind" type="button">Find subject</button>
+              <button class="btn btn-ghost btn-sm" id="photoTap" type="button" aria-pressed="false">Tap the subject</button>
+              <label class="check"><input type="checkbox" id="photoSwap" /> <span>Swap subject / background</span></label>
+              <label class="check"><input type="checkbox" id="photoInverse" /> <span>Cut out</span></label>
+            </div>
+            <p class="muted-tip" id="photoSubjectHelp">The subject is whatever covers the middle. Tap the subject if that picked the background.</p>
+            <label class="check"><input type="checkbox" id="photoFocus" /> <span>Focus on subject</span></label>
+            <div class="big-field">
+              <div class="big-field-row">
+                <span class="big-field-label">Detail / Simplify</span>
+                <span class="big-field-value"><span id="photoDetailVal">40</span></span>
+              </div>
+              <input type="range" id="photoDetail" value="40" min="0" max="100" step="1" aria-label="Detail or simplify" />
+              <div class="big-field-context"><span>simple</span><span>detail</span></div>
+            </div>
+            <div class="big-field">
+              <div class="big-field-row">
+                <span class="big-field-label">Line thickness</span>
+                <span class="big-field-value"><span id="photoLineVal">1.2</span><span class="unit"> mm</span></span>
+              </div>
+              <input type="range" id="photoLine" value="1.2" min="0.8" max="3" step="0.1" aria-label="Line thickness" />
+              <div class="big-field-context"><span>0.8 mm</span><span>two nozzles</span><span>3 mm</span></div>
+            </div>
+            <div class="big-field">
+              <div class="big-field-row">
+                <span class="big-field-label">Brightness</span>
+                <span class="big-field-value"><span id="photoBrightnessVal">0</span></span>
+              </div>
+              <input type="range" id="photoBrightness" value="0" min="-100" max="100" step="1" aria-label="Brightness" />
+            </div>
+            <div class="big-field">
+              <div class="big-field-row">
+                <span class="big-field-label">Contrast</span>
+                <span class="big-field-value"><span id="photoContrastVal">0</span></span>
+              </div>
+              <input type="range" id="photoContrast" value="0" min="-100" max="100" step="1" aria-label="Contrast" />
+            </div>
+            <div class="big-field">
+              <div class="big-field-row">
+                <span class="big-field-label">Gamma</span>
+                <span class="big-field-value"><span id="photoGammaVal">1</span></span>
+              </div>
+              <input type="range" id="photoGamma" value="1" min="0.3" max="3" step="0.05" aria-label="Gamma" />
+            </div>
+            <div class="panel-label">What prints</div>
+            <canvas id="photoPreview" class="photo-preview" aria-label="Preview of the relief that will print"></canvas>
+          </div>
+        </div>
+        <div class="divider"></div>
         <label class="check">
           <input type="checkbox" id="bgEnable" checked />
           <span>Remove background</span>
@@ -287,7 +387,7 @@
         </div>
         <div class="divider"></div>
         <label class="check"><input type="checkbox" id="crisp" checked /> <span>Sharp edges (logos)</span></label>
-        <label class="check"><input type="checkbox" id="invert" checked /> <span>Light parts stick out</span></label>
+        <label class="check" hidden><input type="checkbox" id="invert" checked /> <span>Light parts stick out</span></label>
         <label class="check"><input type="checkbox" id="mirror" /> <span>Mirror left ↔ right</span></label>
         <label class="check"><input type="checkbox" id="silhouette" checked /> <span>Trim flat plate to image</span></label>
 
@@ -316,6 +416,7 @@
           </div>
         </details>
       </section>
+      <section class="panel" id="previewPicturePanel"><div class="panel-label">Preview picture</div><p class="muted-tip">A PNG of the 3D view, for sharing. Your STL, OBJ and 3MF files are never changed by this.</p><label class="check"><input type="checkbox" id="madeWithTag" /> <span>Add “Made with Caviot Studio” to preview pictures</span></label><button class="btn btn-ghost btn-sm" id="savePreviewImage" type="button">Save preview picture</button></section>
     </aside>
 
     <main class="canvas">
@@ -324,7 +425,7 @@
       </div>
       <div class="canvas-hint" id="threeInfo">Drag to orbit · Right-drag to pan · Scroll to zoom</div>
       <button id="resetViewBtn" class="btn btn-ghost btn-sm" type="button" title="Frame the model (R)">Reset view</button>
-      <div id="threeContainer"></div><div class="template-toolbar" id="templateToolbar"><span>ETSYFOLGER</span><button class="btn btn-ghost btn-sm" data-template-view="front">Front</button><button class="btn btn-ghost btn-sm" data-template-view="back">Back</button><button class="btn btn-ghost btn-sm" data-template-view="left">Left</button><button class="btn btn-ghost btn-sm" data-template-view="right">Right</button></div>
+      <div id="threeContainer"></div><div class="template-toolbar" id="templateToolbar"><span id="templateToolbarName">Model</span><button class="btn btn-ghost btn-sm" data-template-view="front">Front</button><button class="btn btn-ghost btn-sm" data-template-view="back">Back</button><button class="btn btn-ghost btn-sm" data-template-view="left">Left</button><button class="btn btn-ghost btn-sm" data-template-view="right">Right</button></div>
       <div class="axis-legend" aria-label="Axis colors"><span class="axis-x">X</span><span class="axis-y">Y</span><span class="axis-z">Z</span></div>
 
       <div class="hm-mini" aria-label="Flat image preview">
@@ -349,30 +450,19 @@
     <div class="stat-cell"><span class="k">MESH</span><span class="v" id="statQuality">—</span></div>
     <div class="stat-cell"><span class="k">QUAL</span><span class="v" id="statQualityMode">—</span></div>
     <div class="status-right">
-      <button id="runMeshTests" class="tips-link" type="button" title="Run watertight mesh self-tests">▶ Mesh tests</button>
+      <button id="runMeshTests" class="tips-link" type="button" hidden title="Run watertight mesh self-tests">▶ Mesh tests</button>
       <button id="tipsToggle" class="tips-link" type="button">▸ Print tips</button>
     </div>
   </footer>
 </div>
 
-<div class="tips-drawer hidden" id="tipsContent"><strong>Measure → Fit ring → Design → Slice</strong><p>Presets are starting dimensions with elliptical cavities. Test the 5 mm fit ring on the actual object, then adjust fit. A half sleeve exports one 180° shell; a whole sleeve exports 360°. Inspect the model in your slicer and choose settings for your printer and material. See the Guide for details.</p></div>
+<div class="tips-drawer hidden" id="tipsContent"><strong>Design, then export</strong><p id="sizeTips">Add text or a logo and export a closed STL, or import an STL and put the design on it. Inspect the model in your slicer and choose settings for your printer and material. See the Guide for details.</p></div>
 
 <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
-<div class="modal-overlay hidden" id="patternModal" role="dialog" aria-modal="true" aria-labelledby="patternModalTitle">
-  <div class="modal-box" tabindex="-1">
-    <div class="modal-head">
-      <h3 id="patternModalTitle">Pick a pattern</h3>
-      <button class="modal-close" id="patternModalClose" type="button" aria-label="Close">×</button>
-    </div>
-    <div class="modal-body">
-      <p class="muted-tip" style="margin:0 0 12px">Knurl, hex, plain, lines, diamond — click to apply.</p>
-      <div class="pattern-grid" id="patternGrid"></div>
-    </div>
-  </div>
-</div>
-
+<script src="brand-labels.js"></script>
 <script src="device-tier.js"></script>
+<script src="icons.js"></script>
 <script src="vendor/three.min.js"></script>
 <script src="vendor/OrbitControls.js"></script>
 
@@ -380,15 +470,34 @@
 
 <script src="project-format.js"></script>
 <script src="mesh-core.js"></script>
+<script src="vendor/earcut.js"></script>
+<script src="text-relief.js"></script>
+<script src="patch-backing.js"></script>
 <script src="app-state.js"></script>
 <script src="image-pipeline.js"></script>
+<script src="image-prep.js"></script>
 <script src="three-preview.js"></script>
 <script src="mesh-actions.js"></script>
 <script src="design-input.js"></script>
 <script src="app.js"></script>
-<script src="product.js"></script><script src="template-core.js"></script><script src="fonts/catalog.js"></script><script src="builtin-fonts.js"></script><script src="template-render.js"></script><script src="placement-preview.js"></script><script src="template-ui.js"></script><script src="design-sides.js"></script><script src="bottom-brand.js"></script><script src="repair-ui.js"></script><script src="editor-tools.js"></script><script src="custom-template.js"></script><script src="custom-template-ui.js"></script>
+<script src="product.js"></script><script src="template-core.js"></script><script src="fonts/catalog.js"></script><script src="builtin-fonts.js"></script><script src="template-render.js"></script><script src="placement-preview.js"></script><script src="template-ui.js"></script><script src="design-sides.js"></script><script src="text-plate-ui.js"></script><script src="patch-ui.js"></script><script src="header-context.js"></script><script src="uniform-scale.js"></script><script src="bottom-fit.js"></script><script src="bottom-brand.js"></script><script src="repair-ui.js"></script><script src="editor-tools.js"></script><script src="custom-template.js"></script><script src="stl-flatten.js"></script><script src="vendor/fflate.min.js"></script><script src="template-formats.js"></script><script src="custom-template-ui.js"></script>
 <script src="tool-layout.js"></script>
 <script src="mobile.js"></script>
+<script src="project-store.js"></script>
+<script src="phone-ui.js"></script>
+<script src="photo-relief.js"></script>
+<script src="heic.js"></script>
+<script src="photo-ui.js"></script>
+<script src="slider-ui.js"></script>
 <script src="pwa.js"></script>
+<script src="empty-start.js"></script>
+<script src="simple-studio.js"></script>
+<script src="view-nav.js"></script>
+<script src="piece-ops.js"></script>
+<script src="pieces-ui.js"></script>
+<script src="color-3mf.js"></script>
+<script src="color-export-ui.js"></script>
+<script src="preview-image.js"></script>
+<script src="studio-shell.js"></script>
 </body>
 </html>

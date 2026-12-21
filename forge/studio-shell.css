@@ -1,0 +1,1341 @@
+/* Studio shell, "Canvas + dock" layout (studio-shell.js). Public studio only; personal mode never gets body.sh.
+   Design system: type 11/12/13/14/16/20 px; 4/8 px spacing grid; radius 8 segments, 10 buttons, 12 cards, 16 dialogs;
+   one solid orange action per screen. Tokens and contrast: docs/STUDIO-LAYOUT.md. */
+:root {
+  --sh-bg0: #101114;
+  --sh-bg1: #17181c;
+  --sh-bg2: #1d1e23;
+  --sh-bg3: #25262c;
+  --sh-bg4: #2a2b32;
+  --sh-bg5: #33343c;
+  --sh-line: rgba(255, 255, 255, 0.06);
+  --sh-line2: rgba(255, 255, 255, 0.1);
+  --sh-line3: rgba(255, 255, 255, 0.16);
+  --sh-t1: #f7f6f2;
+  --sh-t2: #c1c0bb;
+  --sh-t3: #aaa7a0;
+  --sh-t4: #9a968f; /* t4: disabled labels only (5.0:1 on bg3) */
+  --sh-accent: #ff6b00;
+  --sh-accent-h: #ff8533;
+  --sh-on-accent: #111214;
+  --sh-accent-soft: rgba(255, 107, 0, 0.14);
+  --sh-ok: #2bd17e;
+  --sh-warn: #ffb020;
+  --sh-focus: 0 0 0 3px var(--sh-bg0), 0 0 0 5px var(--sh-accent);
+  --sh-r: 8px;
+  --sh-rb: 10px;
+  --sh-rc: 12px;
+  --sh-rd: 16px;
+  --sh-1: 4px;
+  --sh-2: 8px;
+  --sh-3: 12px;
+  --sh-4: 16px;
+  --sh-5: 24px;
+  --sh-6: 32px;
+  --sh-h: 36px;
+  --sh-hl: 40px;
+  --sh-bar: 56px;
+  --sh-float: rgba(23, 24, 28, 0.92);
+  --sh-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+body.sh {
+  background: var(--sh-bg0);
+  color: var(--sh-t1);
+  font-size: 13px;
+}
+body.sh :is(button, [role='button'], input, select, summary, a):focus-visible {
+  outline: none !important;
+  box-shadow: var(--sh-focus) !important;
+}
+body.sh .project-identity input:focus {
+  box-shadow: var(--sh-focus) !important;
+  border-color: transparent !important;
+}
+body.sh :is(.sh-num, .big-field-value, .sh-keys kbd) {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: reduce) {
+  body.sh * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* ---------- Buttons: primary (orange), secondary (1 px outline), ghost and icon ---------- */
+body.sh .btn {
+  min-height: var(--sh-h);
+  height: var(--sh-h);
+  border-radius: var(--sh-rb);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 0 var(--sh-3);
+  transition:
+    background 0.14s,
+    color 0.14s,
+    border-color 0.14s;
+}
+body.sh .btn:active:not(:disabled) {
+  transform: scale(0.98);
+  filter: none;
+}
+body.sh .btn-ghost {
+  background: transparent;
+  border: 1px solid var(--sh-line2);
+  color: var(--sh-t1);
+}
+body.sh .btn-ghost:hover:not(:disabled) {
+  background: var(--sh-bg4);
+  border-color: var(--sh-line3);
+}
+body.sh .btn-primary {
+  height: var(--sh-hl);
+  min-height: var(--sh-hl);
+  background: var(--sh-accent);
+  color: var(--sh-on-accent);
+  border: 0;
+  box-shadow: none;
+  font-weight: 600;
+}
+body.sh .btn-primary:hover:not(:disabled) {
+  background: var(--sh-accent-h);
+  box-shadow: none;
+}
+body.sh .btn:disabled {
+  opacity: 1;
+  background: var(--sh-bg3) !important;
+  color: var(--sh-t4) !important;
+  border: 1px solid var(--sh-line2) !important;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+body.sh .sh-icon {
+  width: var(--sh-h);
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--sh-t2);
+}
+body.sh .sh-icon:hover:not(:disabled) {
+  background: var(--sh-bg4);
+  color: var(--sh-t1);
+}
+body.sh .sh-icon[aria-pressed='true'] {
+  background: var(--sh-bg5);
+  color: var(--sh-t1);
+  border-color: var(--sh-line3);
+}
+body.sh .sh-icon:disabled {
+  background: transparent !important;
+  border-color: transparent !important;
+}
+body.sh .sh-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--sh-t2);
+}
+body.sh .sh-ghost:hover {
+  background: var(--sh-bg4);
+  color: var(--sh-t1);
+}
+
+/* ---------- Icon slots: line icons from icons.js, sized by the control they sit in ---------- */
+.sh-slot {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+.sh-slot > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+:is(.sh-split-caret, .sh-file) .sh-slot {
+  width: 16px;
+  height: 16px;
+}
+.sh-group-head > .sh-slot:last-child {
+  width: 16px;
+  height: 16px;
+  transition: transform 0.14s;
+}
+.sh-group-head[aria-expanded='false'] > .sh-slot:last-child {
+  transform: rotate(-90deg);
+}
+body.sh-phone :is(.sh-icon, .sh-tabs button) .sh-slot,
+body.sh #uploadBtn .glyph .sh-slot {
+  width: 24px;
+  height: 24px;
+}
+
+/* ---------- One 56 px top bar ---------- */
+body.sh .projectbar {
+  position: relative;
+  height: var(--sh-bar);
+  min-height: var(--sh-bar);
+  padding: 0 var(--sh-3);
+  gap: var(--sh-2);
+  background: var(--sh-bg1);
+  border-bottom: 1px solid var(--sh-line);
+}
+body.sh .project-identity {
+  gap: var(--sh-2);
+  min-width: 0;
+}
+body.sh .studio-mark {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  font-size: 14px;
+}
+body.sh .project-identity input {
+  width: 176px;
+  height: var(--sh-h);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--sh-t1);
+  border-radius: var(--sh-r);
+}
+body.sh .project-identity input:hover {
+  border-color: var(--sh-line2);
+}
+body.sh :is(.local-label, .context-label, .topbar, .status-strip, .canvas-meta, .axis-legend, #quickTools) {
+  display: none !important;
+}
+/* The classic collapsed-panel rail repeats the dock; the top-bar panel button reopens the panel instead. */
+body.sh .tool-rail {
+  display: none !important;
+}
+body.sh-desk.settings-closed .app {
+  grid-template-columns: 1fr !important;
+}
+body.sh-desk.settings-closed .sidebar {
+  display: none !important;
+}
+body.sh .sh-leftovers > .btn:not(#mobileMoreBtn) {
+  display: none !important;
+}
+body.sh .sh-leftovers {
+  display: flex;
+  align-items: center;
+}
+body.sh .project-context {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+body.sh .sh-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 var(--sh-2);
+  border-radius: 12px;
+  font-size: 12px;
+  color: var(--sh-t2);
+  background: var(--sh-bg2);
+  border: 1px solid var(--sh-line);
+  white-space: nowrap;
+}
+body.sh .sh-chip i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--sh-ok);
+}
+body.sh button.sh-chip {
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
+body.sh button.sh-chip:hover {
+  color: var(--sh-t1);
+  border-color: var(--sh-line2);
+}
+body.sh .sh-chip[hidden] {
+  display: none;
+}
+body.sh .sh-chip.sh-unsaved i {
+  background: var(--sh-warn);
+}
+body.sh .sh-bar-center {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+body.sh .sh-bar-center .history-actions {
+  display: flex;
+  gap: 2px;
+}
+/* Centred in the bar while there is room; on narrower windows (tablets) it follows the project controls instead of
+   sitting on top of them. */
+@media (max-width: 1100px) {
+  body.sh-desk .sh-bar-center {
+    position: static;
+    transform: none;
+    margin-left: auto;
+  }
+}
+body.sh .sh-bar-right {
+  display: flex;
+  align-items: center;
+  gap: var(--sh-2);
+  margin-left: auto;
+}
+body.sh-desk .shell {
+  grid-template-rows: var(--sh-bar) minmax(0, 1fr) !important;
+}
+/* Export STL split button: OBJ and 3MF behind the arrow */
+body.sh .sh-split {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sh-2);
+}
+body.sh .sh-split #generateBtn {
+  border-radius: var(--sh-rb) 0 0 var(--sh-rb);
+  padding: 0 var(--sh-4);
+  margin-right: calc(-1 * var(--sh-2));
+}
+body.sh .sh-split-caret {
+  width: 32px;
+  height: var(--sh-hl);
+  min-height: var(--sh-hl);
+  padding: 0;
+  border-radius: 0 var(--sh-rb) var(--sh-rb) 0;
+  background: var(--sh-accent);
+  color: var(--sh-on-accent);
+  border: 0;
+  border-left: 1px solid rgba(0, 0, 0, 0.25);
+  display: grid;
+  place-items: center;
+}
+body.sh .sh-split-caret:hover:not(:disabled) {
+  background: var(--sh-accent-h);
+}
+body.sh #generateBtn kbd {
+  display: none;
+}
+.sh-reason {
+  display: none;
+  font-size: 12px;
+  color: var(--sh-t3);
+  white-space: nowrap;
+}
+body.sh.sh-empty .sh-reason {
+  display: inline;
+}
+
+/* ---------- Menus and dialogs ---------- */
+.sh-menu {
+  position: relative;
+}
+.sh-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 208px;
+  z-index: 60;
+  padding: var(--sh-1);
+  background: var(--sh-bg2);
+  border: 1px solid var(--sh-line2);
+  border-radius: var(--sh-r);
+  box-shadow: var(--sh-shadow);
+  display: flex;
+  flex-direction: column;
+}
+.sh-bar-right .sh-pop {
+  left: auto;
+  right: 0;
+}
+.sh-pop[hidden] {
+  display: none !important;
+}
+body.sh .sh-item {
+  display: flex !important;
+  align-items: center;
+  width: 100%;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 var(--sh-3);
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sh-t1);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+body.sh .sh-item:hover:not(:disabled),
+body.sh .sh-item:focus-visible {
+  background: var(--sh-bg4);
+}
+body.sh .sh-item:disabled {
+  color: var(--sh-t4);
+  background: transparent !important;
+  border: 0 !important;
+  cursor: not-allowed;
+}
+body.sh .sh-item[hidden] {
+  display: none !important;
+}
+.sh-dialog {
+  background: var(--sh-bg1);
+  color: var(--sh-t1);
+  border: 1px solid var(--sh-line2);
+  border-radius: var(--sh-rd);
+  padding: 0;
+  width: min(480px, calc(100vw - 32px));
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+}
+.sh-dialog::backdrop {
+  background: rgba(8, 9, 12, 0.72);
+}
+.sh-dlg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sh-3) var(--sh-3) var(--sh-3) var(--sh-5);
+  border-bottom: 1px solid var(--sh-line);
+}
+.sh-dlg-head h2 {
+  font-size: 18px;
+  margin: 0;
+}
+.sh-dlg-body {
+  padding: var(--sh-4) var(--sh-5) var(--sh-5);
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--sh-t2);
+}
+.sh-keys {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--sh-2) var(--sh-4);
+  margin: 0;
+}
+.sh-keys dt {
+  color: var(--sh-t1);
+}
+.sh-keys dd {
+  margin: 0;
+}
+.sh-tips {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: var(--sh-2);
+  color: var(--sh-t2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.sh-keys kbd {
+  font-size: 12px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--sh-bg4);
+  border: 1px solid var(--sh-line2);
+  margin: 0;
+}
+
+/* ---------- Panel: Artwork, Shape, Depth, Export ---------- */
+body.sh-desk {
+  --sidebar-w: 320px;
+}
+body.sh-desk .sidebar {
+  background: var(--sh-bg1);
+  border-color: var(--sh-line);
+  padding-bottom: var(--sh-5);
+}
+.sh-group {
+  border-bottom: 1px solid var(--sh-line);
+}
+.sh-group-head {
+  display: grid;
+  grid-template-columns: 20px auto 1fr 16px;
+  align-items: center;
+  gap: var(--sh-2);
+  width: 100%;
+  min-height: 48px;
+  padding: 0 var(--sh-4);
+  background: transparent;
+  border: 0;
+  color: var(--sh-t1);
+  cursor: pointer;
+  text-align: left;
+}
+.sh-group-head:hover {
+  background: var(--sh-bg2);
+}
+.sh-group-head > .sh-slot:first-child {
+  color: var(--sh-t3);
+}
+.sh-group-title {
+  font-size: 14px;
+  font-weight: 650;
+}
+.sh-group-head small {
+  font-size: 12px;
+  color: var(--sh-t3);
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sh-group.sh-closed .sh-group-body {
+  display: none;
+}
+.sh-group.sh-dim .sh-group-body {
+  opacity: 0.5;
+  pointer-events: none;
+}
+body.sh-desk .sh-group-body > .panel {
+  padding: 0 var(--sh-4) var(--sh-4);
+  border: 0;
+  background: transparent;
+}
+body.sh-desk .sh-group-body > .panel > :first-child {
+  margin-top: 0;
+}
+body.sh-desk .sh-group-body > :is(#selectedFinish, #designSizing) {
+  padding: 0 var(--sh-4);
+  margin: 0 0 var(--sh-4);
+}
+body.sh-desk .sh-group-body .panel-label {
+  font-size: 12px;
+  color: var(--sh-t2);
+  font-weight: 600;
+  margin-bottom: var(--sh-2);
+}
+body.sh-desk .sh-group[data-step='mesh'] .template-select-panel > .panel-label {
+  display: none;
+}
+body.sh-desk .sh-group-body .mesh-repair-panel {
+  position: static !important;
+  margin: 0 var(--sh-4) var(--sh-4);
+  max-width: none;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sh-2);
+  box-shadow: none;
+}
+body.sh-desk .sidebar .divider {
+  margin: var(--sh-3) 0;
+  background: var(--sh-line);
+}
+body.sh :is(.muted-tip, .invert-relief-hint) {
+  font-size: 12px;
+  color: var(--sh-t3);
+}
+body.sh .sidebar :is(input[type='text'], input[type='number'], select) {
+  height: var(--sh-h);
+  border-radius: var(--sh-r);
+  background: var(--sh-bg0);
+  border: 1px solid var(--sh-line2);
+  font-size: 13px;
+}
+body.sh #fileName.filename {
+  font-family: var(--sans);
+  font-size: 12px;
+  color: var(--sh-t2);
+  margin: var(--sh-2) 0 0;
+}
+.sh-more {
+  margin: 0 var(--sh-4) var(--sh-4);
+  border: 1px solid var(--sh-line);
+  border-radius: var(--sh-r);
+  background: var(--sh-bg0);
+}
+.sh-more > summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--sh-3);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  list-style: none;
+  border-radius: var(--sh-r);
+}
+.sh-more > summary::-webkit-details-marker {
+  display: none;
+}
+.sh-more > summary small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--sh-t3);
+}
+.sh-more[open] > summary {
+  border-bottom: 1px solid var(--sh-line);
+  border-radius: var(--sh-r) var(--sh-r) 0 0;
+}
+body.sh-desk .sh-more > .panel {
+  padding: var(--sh-3) !important;
+  border: 0;
+  background: transparent;
+}
+/* Source picker: one compact row; the start screen is the big drop target */
+body.sh #uploadBtn.drop {
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  column-gap: var(--sh-3);
+  align-items: center;
+  text-align: left;
+  padding: var(--sh-2) var(--sh-3);
+  min-height: 56px;
+  border: 1px solid var(--sh-line2);
+  border-radius: var(--sh-rb);
+  background: var(--sh-bg2);
+}
+body.sh #uploadBtn.drop:hover,
+body.sh #uploadBtn.drop.dragover {
+  border-color: var(--sh-accent);
+  background: var(--sh-accent-soft);
+}
+body.sh #uploadBtn .glyph {
+  grid-row: 1 / 3;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--sh-r);
+  background: var(--sh-bg4);
+  display: grid;
+  place-items: center;
+  margin: 0;
+}
+body.sh #uploadBtn strong {
+  font-size: 13px;
+}
+body.sh #uploadBtn small {
+  font-size: 12px;
+  color: var(--sh-t3);
+}
+/* The panel is the containing block for its hidden labels (the screen-reader slider values), so they stay inside
+   its scroll area. Outside it they made the page itself thousands of pixels tall, and moving focus or scrolling a
+   control into view could then slide the whole page out of sight. */
+body.sh-desk .sidebar {
+  position: relative;
+}
+/* Depth: field + slider + four chips, no steppers */
+body.sh .depth-step {
+  display: none !important;
+}
+body.sh .depth-controls {
+  display: block !important;
+}
+body.sh .depth-presets {
+  display: grid !important;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--sh-1);
+}
+body.sh .depth-preset {
+  height: 28px !important;
+  min-height: 28px !important;
+  font-family: var(--mono);
+  font-size: 12px !important;
+  border-radius: var(--sh-r) !important;
+}
+body.sh .depth-preset:is([aria-pressed='true'], .active) {
+  border-color: var(--sh-line3) !important;
+  background: var(--sh-bg5) !important;
+  color: var(--sh-t1) !important;
+}
+body.sh .big-field-value {
+  font-size: 16px !important;
+  background: var(--sh-bg0);
+  border: 1px solid var(--sh-line2);
+  border-radius: var(--sh-rb);
+  padding: 4px var(--sh-2);
+}
+body.sh .big-field-label {
+  font-size: 13px !important;
+  color: var(--sh-t1) !important;
+}
+body.sh .big-field-context {
+  font-size: 11px;
+  color: var(--sh-t3);
+}
+body.sh input[type='range'] {
+  accent-color: var(--sh-t2);
+}
+body.sh input[type='range']::-webkit-slider-thumb {
+  background: var(--sh-t1) !important;
+  border: 2px solid var(--sh-bg0) !important;
+  box-shadow: 0 0 0 1px var(--sh-line3) !important;
+}
+body.sh input[type='range']:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px var(--sh-accent) !important;
+}
+/* Raised / Carved segmented control; Swap high and low is a quiet text action that never turns orange */
+body.sh .pill-toggle {
+  background: var(--sh-bg3);
+  border: 1px solid var(--sh-line);
+  border-radius: var(--sh-r);
+  padding: 3px;
+}
+body.sh .pill-toggle label {
+  min-height: 32px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--sh-t2);
+}
+body.sh .pill-toggle input:checked + label {
+  background: var(--sh-bg5) !important;
+  border: 1px solid var(--sh-line3) !important;
+  color: var(--sh-t1) !important;
+  box-shadow: none !important;
+}
+body.sh #invertRelief {
+  width: auto;
+  margin-top: var(--sh-2);
+  height: 32px !important;
+  min-height: 32px !important;
+  padding: 0 var(--sh-2) !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: var(--sh-t2) !important;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-size: 12px !important;
+}
+body.sh #invertRelief[aria-pressed='true'] {
+  color: var(--sh-t1) !important;
+  background: var(--sh-bg5) !important;
+  border-color: var(--sh-line3) !important;
+  text-decoration: none;
+}
+
+/* ---------- Viewport ---------- */
+body.sh .canvas {
+  background: radial-gradient(ellipse at 50% 42%, #232327 0%, var(--sh-bg0) 72%);
+}
+body.sh .canvas-hint {
+  top: auto !important;
+  bottom: 96px !important;
+  right: auto !important;
+  left: 50% !important;
+  transform: translateX(-50%);
+  font: 12px var(--sans) !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  color: var(--sh-t2);
+  background: var(--sh-float);
+  border: 1px solid var(--sh-line);
+  padding: 4px var(--sh-3);
+  border-radius: 14px;
+  white-space: nowrap;
+}
+body.sh .canvas-hint[hidden] {
+  display: none !important;
+}
+/* The hint fits on one line at desktop widths; on narrow views it may still end in an ellipsis. */
+body.sh .canvas-hint {
+  max-width: calc(100% - 32px) !important;
+}
+/* The readout at the top left already names the model; the older toolbar label repeated it over the view. */
+body.sh #templateToolbarName {
+  display: none !important;
+}
+body.sh.sh-empty .canvas-hint {
+  display: none !important;
+}
+.sh-views {
+  position: absolute;
+  top: var(--sh-3);
+  right: var(--sh-3);
+  z-index: 9;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  background: var(--sh-float);
+  border: 1px solid var(--sh-line);
+  border-radius: var(--sh-rb);
+}
+body.sh .sh-views #resetViewBtn {
+  position: static !important;
+  margin: 0;
+}
+body.sh #viewBar {
+  height: auto !important;
+  align-items: center;
+  top: var(--sh-3) !important;
+  right: 96px !important;
+  bottom: auto !important;
+  transform: none !important;
+  flex-direction: row !important;
+  gap: 2px !important;
+  padding: 2px;
+  background: var(--sh-float);
+  border: 1px solid var(--sh-line);
+  border-radius: var(--sh-rb);
+}
+body.sh #viewBar button {
+  min-width: 0 !important;
+  min-height: 32px !important;
+  padding: 0 10px !important;
+  border: 0 !important;
+  border-radius: var(--sh-r) !important;
+  background: transparent !important;
+  color: var(--sh-t2) !important;
+  font: 600 12px/1 var(--sans) !important;
+}
+body.sh #viewBar button:hover {
+  background: var(--sh-bg4) !important;
+  color: var(--sh-t1) !important;
+}
+body.sh #viewBar button kbd {
+  display: none !important;
+}
+body.sh.sh-empty :is(#viewBar, .sh-views) {
+  display: none !important;
+}
+body.sh .hm-mini {
+  display: none;
+}
+body.sh.sh-compare:not(.sh-empty) .hm-mini {
+  display: block;
+  top: 60px;
+  right: var(--sh-3);
+  bottom: auto;
+  border-radius: var(--sh-r);
+}
+.sh-vchip {
+  position: absolute;
+  left: var(--sh-3);
+  top: var(--sh-3);
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 480px);
+  min-width: 0;
+  height: 28px;
+  padding: 0 var(--sh-3);
+  font-size: 12px;
+  color: var(--sh-t2);
+  background: var(--sh-float);
+  border: 1px solid var(--sh-line);
+  border-radius: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.sh-vchip[hidden] {
+  display: none;
+}
+.sh-vchip :is(.sh-more, .sh-grid) {
+  display: contents;
+}
+.sh-vchip .sh-mesh {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sh-vchip :is(.sh-num, .sh-dot, .sh-slot) {
+  flex: none;
+}
+.sh-vchip.sh-tight .sh-grid,
+.sh-vchip.sh-tighter .sh-more,
+.sh-vchip.sh-tightest .sh-mesh {
+  display: none;
+}
+/* Messages sit above the dock and the gesture hint, centred on the view. */
+body.sh-desk .canvas > .toast {
+  position: absolute;
+  bottom: 132px;
+  max-width: calc(100% - 32px);
+}
+.sh-vchip .sh-num {
+  color: var(--sh-t1);
+}
+.sh-vchip .sh-slot {
+  width: 14px;
+  height: 14px;
+  color: var(--sh-ok);
+}
+.sh-vchip.sh-warn {
+  color: var(--sh-warn);
+  border-color: rgba(255, 176, 32, 0.4);
+}
+.sh-vchip.sh-warn .sh-slot {
+  color: var(--sh-warn);
+}
+.sh-dot {
+  color: var(--sh-t3);
+}
+.sh-busy {
+  position: absolute;
+  top: 60px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9;
+  display: none;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 16px;
+  background: var(--sh-bg4);
+  border: 1px solid var(--sh-line2);
+  color: var(--sh-t1);
+  font-size: 12px;
+}
+.sh-busy.on {
+  display: flex;
+}
+.sh-busy .sh-slot {
+  width: 16px;
+  height: 16px;
+  animation: sh-spin 0.9s linear infinite;
+}
+@keyframes sh-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* Dock: model tools + Export STL */
+.sh-dock {
+  position: absolute;
+  left: 50%;
+  bottom: var(--sh-4);
+  transform: translateX(-50%);
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  gap: var(--sh-1);
+  padding: 6px;
+  background: var(--sh-float);
+  border: 1px solid var(--sh-line2);
+  border-radius: 14px;
+  box-shadow: var(--sh-shadow);
+}
+.sh-tool {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 64px;
+  height: 52px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--sh-rb);
+  background: transparent;
+  color: var(--sh-t2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.sh-tool:hover:not(:disabled) {
+  background: var(--sh-bg4);
+  color: var(--sh-t1);
+}
+.sh-sep {
+  width: 1px;
+  align-self: stretch;
+  margin: 6px 4px;
+  background: var(--sh-line2);
+}
+.sh-dock .sh-split #generateBtn {
+  height: 44px;
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: 14px;
+}
+.sh-dock .sh-split-caret {
+  height: 44px;
+  min-height: 44px;
+}
+.sh-dock .sh-pop {
+  top: auto;
+  bottom: calc(100% + 8px);
+  left: auto;
+  right: 0;
+}
+.sh-dock .sh-reason {
+  padding: 0 4px;
+}
+body.sh.sh-empty .sh-tool[data-tool='water'] {
+  display: none;
+}
+body.sh.sh-empty .sh-dock {
+  visibility: hidden;
+}
+body.sh.sh-empty #studioEmpty[hidden] ~ .sh-dock {
+  visibility: visible;
+}
+/* Start screen: centered, every way in */
+body.sh #studioEmpty {
+  top: 50% !important;
+  bottom: auto !important;
+  transform: translate(-50%, -50%) !important;
+  width: min(520px, calc(100% - 32px)) !important;
+  padding: var(--sh-6) var(--sh-6) var(--sh-5) !important;
+  background: rgba(23, 24, 28, 0.96) !important;
+  border: 1px solid var(--sh-line2) !important;
+  border-radius: var(--sh-rd) !important;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5) !important;
+  text-align: center;
+}
+/* A short window scrolls the card instead of cutting it off. */
+body.sh-desk #studioEmpty {
+  max-height: calc(100% - 16px);
+  overflow-y: auto;
+}
+body.sh #studioEmpty h2 {
+  font-size: 20px !important;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  padding: 0 !important;
+  margin: 0 0 var(--sh-2) !important;
+}
+body.sh #studioEmpty p {
+  font-size: 14px !important;
+  color: var(--sh-t2);
+  margin: 0 0 var(--sh-5);
+}
+body.sh #studioEmpty .se-actions {
+  grid-template-columns: repeat(3, 1fr) !important;
+  gap: var(--sh-2) !important;
+}
+body.sh #studioEmpty .se-actions button {
+  min-height: 72px !important;
+  border-radius: var(--sh-rc) !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  background: var(--sh-bg3) !important;
+  border: 1px solid var(--sh-line2) !important;
+  color: var(--sh-t1) !important;
+}
+body.sh #studioEmpty .se-actions button:hover {
+  background: var(--sh-bg4) !important;
+  border-color: var(--sh-line3) !important;
+}
+body.sh #studioEmpty .se-actions button.es-primary {
+  grid-column: 1 / -1;
+  min-height: 48px !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sh-2);
+  background: var(--sh-accent) !important;
+  color: var(--sh-on-accent) !important;
+  border: 0 !important;
+  font-size: 14px !important;
+}
+body.sh #studioEmpty .se-actions :is(svg, .sh-slot) {
+  display: grid;
+  place-items: center;
+  width: 22px !important;
+  height: 22px !important;
+  margin: 0 auto 6px !important;
+}
+body.sh #studioEmpty .se-actions .es-primary :is(svg, .sh-slot) {
+  margin: 0 !important;
+}
+body.sh #studioEmpty .se-note {
+  margin: var(--sh-4) 0 0 !important;
+  font-size: 12px !important;
+  color: var(--sh-t3);
+}
+body.sh .sh-drop-hint {
+  color: var(--sh-t2);
+}
+body.sh .se-close {
+  top: var(--sh-2) !important;
+  right: var(--sh-2) !important;
+  width: auto !important;
+  min-width: 36px !important;
+  font-size: 18px !important;
+  min-height: 36px !important;
+  height: 36px;
+  padding: 0 var(--sh-3) !important;
+  border-radius: var(--sh-rb) !important;
+  background: transparent !important;
+  border: 0 !important;
+  color: var(--sh-t2) !important;
+  opacity: 1 !important;
+}
+body.sh .se-close:hover {
+  background: var(--sh-bg4) !important;
+  color: var(--sh-t1) !important;
+}
+body.sh.sh-dragging .canvas::after {
+  content: 'Drop to add';
+  position: absolute;
+  inset: var(--sh-3);
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--sh-accent);
+  border-radius: var(--sh-rc);
+  background: rgba(255, 107, 0, 0.06);
+  color: var(--sh-t1);
+  font-size: 16px;
+  font-weight: 600;
+  pointer-events: none;
+}
+body.sh.sh-empty .mesh-repair-panel {
+  display: none !important;
+}
+.sh-coach {
+  position: fixed;
+  z-index: 70;
+  width: 240px;
+  padding: var(--sh-3) var(--sh-4);
+  background: var(--sh-t1);
+  color: var(--sh-on-accent);
+  border-radius: var(--sh-r);
+  box-shadow: var(--sh-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+  animation: sh-in 0.2s ease;
+}
+.sh-coach strong {
+  font-size: 14px;
+}
+@keyframes sh-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+/* ---------- Phone: full-screen view, Export top right, bottom tabs open the tools sheet ---------- */
+.sh-tabs {
+  display: none;
+}
+body.sh-phone :is(.sh-dock, .sh-collapse, .sh-file, .sh-help, .sh-chip) {
+  display: none !important;
+}
+body.sh-phone .projectbar {
+  padding: var(--safe-t, 0px) max(8px, var(--safe-r, 0px)) 0 max(8px, var(--safe-l, 0px)) !important;
+}
+body.sh-phone .sh-bar-center {
+  position: static;
+  transform: none;
+}
+body.sh-phone :is(.btn, .sh-icon) {
+  min-height: 44px;
+  height: 44px;
+}
+body.sh-phone .sh-icon {
+  width: 44px;
+}
+body.sh-phone .sh-split #generateBtn {
+  height: 44px;
+  min-height: 44px;
+  padding: 0 var(--sh-3);
+  font-size: 14px;
+}
+body.sh-phone .sh-split-caret {
+  height: 44px;
+  min-height: 44px;
+  width: 36px;
+}
+/* Depth buttons are tap targets on a phone. */
+body.sh-phone :is(.depth-preset, #invertRelief) {
+  height: 44px !important;
+  min-height: 44px !important;
+}
+body.sh-phone .sh-reason {
+  display: none !important;
+}
+body.sh-phone .pill-toggle label {
+  min-height: 48px;
+}
+/* Fixed to the screen below the top bar, so it also covers the row the classic phone layout keeps for its bottom bar. */
+body.sh-phone #studioEmpty {
+  position: fixed !important;
+  inset: calc(var(--pb-h, 52px) + var(--safe-t, 0px)) 0 0 0 !important;
+  transform: none !important;
+  width: auto !important;
+  border-radius: 0 !important;
+  border: 0 !important;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: var(--sh-5) !important;
+  background: rgba(16, 17, 20, 0.94) !important;
+  box-shadow: none !important;
+}
+body.sh-phone #studioEmpty[hidden] {
+  display: none !important;
+}
+/* Centred while it fits; on a short screen it starts at the top and scrolls. */
+body.sh-phone #studioEmpty {
+  justify-content: flex-start;
+  overflow-y: auto;
+}
+body.sh-phone #studioEmpty h2 {
+  margin-top: auto !important;
+}
+body.sh-phone #studioEmpty > :last-child {
+  margin-bottom: auto !important;
+}
+body.sh-phone #studioEmpty .se-samples button {
+  min-height: 56px;
+}
+/* Tighter spacing so the whole card fits an iPhone 14 screen, also with a wide system font. */
+body.sh-phone #studioEmpty > p:not(.se-note) {
+  margin-bottom: var(--sh-3);
+}
+body.sh-phone #studioEmpty .se-more h3 {
+  margin-top: 10px;
+}
+body.sh-phone #studioEmpty .se-note {
+  margin-top: var(--sh-3) !important;
+}
+@media (max-width: 360px) {
+  body.sh-phone #studioEmpty :is(.se-examples, .se-samples) {
+    gap: 4px;
+  }
+  body.sh-phone #studioEmpty .se-samples button {
+    font-size: 10px;
+  }
+}
+body.sh-phone #studioEmpty .se-actions button {
+  min-height: 76px !important;
+  padding: 8px 4px !important;
+}
+body.sh-phone #studioEmpty .se-actions button.es-primary {
+  min-height: 56px !important;
+}
+body.sh-phone .se-close {
+  min-height: 48px !important;
+  height: 48px;
+  min-width: 48px !important;
+  font-size: 20px !important;
+}
+body.sh-phone .sh-tabs {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 80;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 4px max(8px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  background: rgba(23, 24, 28, 0.97);
+  border-top: 1px solid var(--sh-line);
+}
+body.sh-phone .sh-tabs button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 52px;
+  border: 0;
+  border-radius: var(--sh-rb);
+  background: transparent;
+  color: var(--sh-t2);
+  font-size: 12px;
+  font-weight: 600;
+}
+body.sh-phone .sh-tabs button[aria-pressed='true'] {
+  color: var(--sh-t1);
+  background: var(--sh-bg4);
+}
+/* Tabs hide only behind the start card; once it is closed they fill the bottom row, even on an empty plate. */
+body.sh-phone:has(#studioEmpty:not([hidden])) .sh-tabs {
+  display: none;
+}
+body.sh-phone .sidebar {
+  bottom: calc(60px + env(safe-area-inset-bottom)) !important;
+}
+body.sh-phone .phone-rail {
+  display: none !important;
+}
+body.sh-phone .sh-vchip {
+  top: auto;
+  bottom: calc(72px + env(safe-area-inset-bottom));
+  max-width: calc(100% - 24px);
+  white-space: nowrap;
+  overflow: hidden;
+}
+body.sh-phone .sh-vchip .sh-more {
+  display: none;
+}
+body.sh-phone #studioEmpty {
+  z-index: 30 !important;
+  background: var(--sh-bg1) !important;
+}
+body.sh-phone .sh-views {
+  top: var(--sh-2);
+  right: var(--sh-2);
+  padding: 0;
+}
+body.sh-phone #viewBar {
+  top: var(--sh-2) !important;
+  right: 104px !important;
+}
+body.sh-phone #viewBar button:not(:first-child) {
+  display: none !important;
+}
+body.sh-phone #viewBar {
+  align-items: center;
+  height: auto !important;
+}
+body.sh-phone #viewBar button {
+  height: 44px !important;
+  align-items: center !important;
+  min-height: 44px !important;
+  padding: 0 14px !important;
+  font-size: 13px !important;
+}
+body.sh-phone .canvas-hint {
+  bottom: calc(112px + env(safe-area-inset-bottom)) !important;
+}
+
+/* ---------- Regrouped panel (December 2026): Artwork, Backing, Model, Size & depth, Export ---------- */
+/* The dock is the one home of Import STL, Combine STLs and Watertight; the panel keeps only what is not there. */
+body.sh-desk .sh-group[data-step='mesh'] .custom-template-choice:has(#uploadTemplateBtn, #combineStlBtn),
+body.sh-desk .sh-group[data-step='mesh'] #makeWatertight {
+  display: none;
+}
+body.sh-desk .sh-group-body > #textBackingField {
+  padding: 0 var(--sh-4) var(--sh-4);
+  margin: 0;
+}
+body.sh-desk .sh-group-body > #textBackingField > .field-label:first-child {
+  font-size: 12px;
+  color: var(--sh-t2);
+  font-weight: 600;
+}
+body.sh-desk .sh-group[data-step='source'] .custom-template-choice {
+  margin-top: var(--sh-3);
+}
+.sh-adv {
+  margin-top: var(--sh-3);
+  padding-top: var(--sh-3);
+  border-top: 1px solid var(--sh-line);
+}
+.sh-formats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sh-2);
+  padding: 0 var(--sh-4) var(--sh-3);
+}
+.sh-formats .btn {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.sh-group[hidden] {
+  display: none;
+}

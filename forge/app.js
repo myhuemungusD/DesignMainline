@@ -18,6 +18,7 @@ function bindUI() {
   });
 
   // Relief
+  if (els.invertRelief) els.invertRelief.addEventListener('click', toggleReliefInvert);
   if (els.modeRaised) els.modeRaised.addEventListener('change', () => {
     if (els.modeRaised.checked) {
       AppState.relief = 'raised';
@@ -44,6 +45,24 @@ function bindUI() {
     });
     els.depthIn.addEventListener('change', saveSettings);
   }
+  // Common print depths are easier to pick than a precision slider alone. Keep the
+  // slider as the source of truth: write its value and fire the same input/change
+  // events a drag does, so the typed number box, slider fill, photo auto-depth,
+  // autosave, project and export paths all follow exactly as before.
+  document.querySelectorAll('.depth-preset,.depth-step').forEach((button) => {
+    button.addEventListener('click', () => {
+      if (!els.depthIn) return;
+      const current = Number(AppState.depthMm) || 0.4;
+      const preset = button.dataset.depth;
+      const delta = button.dataset.depthStep;
+      const next = preset !== undefined ? Number(preset) : current + Number(delta || 0);
+      const min = Number(els.depthIn.min || 0.01);
+      const max = Number(els.depthIn.max || 5);
+      els.depthIn.value = String(Math.max(min, Math.min(max, Math.round(next * 100) / 100)));
+      els.depthIn.dispatchEvent(new Event('input', { bubbles: true }));
+      els.depthIn.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  });
 
   if (els.imageScale) {
     els.imageScale.addEventListener('input', () => {
@@ -172,6 +191,27 @@ function bindUI() {
   }
 
   // File / drop / paste
+  // A dropped STL, OBJ or 3MF always loads as the 3D model (like Cura, PrusaSlicer, Bambu Studio and Tinkercad);
+  // two or more open the Combine STLs editor. Pictures become artwork. Tracing a model into artwork is only the
+  // "Trace model into artwork" button.
+  const isModelFile = (f) =>
+    /\.(stl|obj|3mf)$/i.test(f.name || '') || /^model\/(stl|obj|3mf)$|^application\/(sla|vnd\.ms-pki\.stl)$/i.test(f.type || '');
+  function openDroppedFiles(list, { imagesOnly = false } = {}) {
+    const files = [...(list || [])];
+    if (!files.length) return;
+    const models = files.filter(isModelFile);
+    if (models.length > 1 && typeof PiecesEditor !== 'undefined' && PiecesEditor.addFiles) {
+      PiecesEditor.open({ pick: false });
+      PiecesEditor.addFiles(models);
+      return;
+    }
+    if (models.length) {
+      if (typeof importTemplateFile === 'function') importTemplateFile(models[0]).catch(() => {});
+      return;
+    }
+    const f = files[0];
+    if (!imagesOnly || /^image\//i.test(f.type || '') || /\.(png|jpe?g|webp|gif|heic|heif|avif|bmp)$/i.test(f.name || '')) loadImageFile(f);
+  }
   if (els.fileInput) {
     els.fileInput.addEventListener('change', () => {
       if (els.fileInput.files && els.fileInput.files[0]) loadImageFile(els.fileInput.files[0]);
@@ -203,15 +243,13 @@ function bindUI() {
     });
     els.uploadBtn.addEventListener('drop', (e) => {
       e.stopPropagation();
-      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-      if (f) loadImageFile(f);
+      openDroppedFiles(e.dataTransfer && e.dataTransfer.files);
     });
   }
   window.addEventListener('dragover', (e) => e.preventDefault());
   window.addEventListener('drop', (e) => {
     e.preventDefault();
-    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-    if (f && /image\//.test(f.type)) loadImageFile(f);
+    openDroppedFiles(e.dataTransfer && e.dataTransfer.files, { imagesOnly: true });
   });
   window.addEventListener('paste', (e) => {
     const items = e.clipboardData && e.clipboardData.items;
@@ -260,14 +298,7 @@ function bindUI() {
   if (els.rot180) els.rot180.addEventListener('click', () => rotateImage(180));
   if (els.flipH) els.flipH.addEventListener('click', flipImageH);
 
-  // Patterns / STL
-  if (els.openPatterns) els.openPatterns.addEventListener('click', openPatternModal);
-  if (els.patternModalClose) els.patternModalClose.addEventListener('click', closePatternModal);
-  if (els.patternModal) els.patternModal.addEventListener('click', (e) => {
-    if (e.target === els.patternModal) closePatternModal();
-  });
-  // Import STL now loads the file as the sleeve template; flattening into artwork remains in the template panel.
-  if (els.openSTL) els.openSTL.addEventListener('click', () => typeof openTemplateUpload === 'function' ? openTemplateUpload() : els.stlInput && els.stlInput.click());
+  // Trace model into artwork uses this input (design-input.js importSTLFile). Import STL and dropped models use importTemplateFile.
   if (els.stlInput) els.stlInput.addEventListener('change', () => {
     if (els.stlInput.files && els.stlInput.files[0]) importSTLFile(els.stlInput.files[0]);
   });
@@ -310,17 +341,17 @@ function bindUI() {
       const rect = els.heightmapCanvas.getBoundingClientRect();
       const x = Math.floor((e.clientX - rect.left) / rect.width * els.heightmapCanvas.width);
       const y = Math.floor((e.clientY - rect.top) / rect.height * els.heightmapCanvas.height);
-      const ctx = els.heightmapCanvas.getContext('2d');
-      const px = ctx.getImageData(x, y, 1, 1).data;
-      // sample from source image instead for real color
-      const sc = document.createElement('canvas');
-      sc.width = AppState.image.width;
-      sc.height = AppState.image.height;
-      const sctx = sc.getContext('2d');
-      sctx.drawImage(AppState.image, 0, 0);
-      const sx = Math.floor(x / els.heightmapCanvas.width * sc.width);
-      const sy = Math.floor(y / els.heightmapCanvas.height * sc.height);
-      const sp = sctx.getImageData(sx, sy, 1, 1).data;
+      // Sample the source image for the real colour: copy just that one pixel (1:1, so it is the same value) instead of
+      // the whole picture, which on a 24-megapixel photo meant a 96 MB canvas per click and could fail on a phone.
+      const img = AppState.image, sc = document.createElement('canvas');
+      sc.width = 1;
+      sc.height = 1;
+      const sctx = sc.getContext('2d', { willReadFrequently: true });
+      if (!sctx) { AppState.pickingBg = false; return; }
+      const sx = Math.min(img.width - 1, Math.max(0, Math.floor(x / els.heightmapCanvas.width * img.width)));
+      const sy = Math.min(img.height - 1, Math.max(0, Math.floor(y / els.heightmapCanvas.height * img.height)));
+      sctx.drawImage(img, sx, sy, 1, 1, 0, 0, 1, 1);
+      const sp = sctx.getImageData(0, 0, 1, 1).data;
       AppState.bgR = sp[0]; AppState.bgG = sp[1]; AppState.bgB = sp[2];
       AppState.pickingBg = false;
       updateBgSwatch();
@@ -335,7 +366,12 @@ function bindUI() {
   if (els.downloadObjBtn) els.downloadObjBtn.addEventListener('click', () => exportCurrent('obj'));
   if (els.fitRingBtn) els.fitRingBtn.addEventListener('click', exportFitRing);
   if (els.resetViewBtn) els.resetViewBtn.addEventListener('click', resetView);
-  if (els.runMeshTests) els.runMeshTests.addEventListener('click', runBrowserMeshTests);
+  // Mesh self-check stays in the page for developers. Customers never see it unless the URL has ?debug.
+  if (els.runMeshTests) {
+    const showMeshTests = new URLSearchParams(location.search).has('debug');
+    els.runMeshTests.hidden = !showMeshTests;
+    if (showMeshTests) els.runMeshTests.addEventListener('click', runBrowserMeshTests);
+  }
 
   setSettingsOpen(window.innerWidth > 900);
   if (els.mobileSettingsBtn) {
@@ -361,11 +397,8 @@ function bindUI() {
     if (!isFormField && e.code === 'Numpad7') { e.preventDefault(); setBlenderView('top'); return; }
     if (!isFormField && e.code === 'Home') { e.preventDefault(); resetView(); return; }
     if (e.key === 'Escape') {
-      if (els.patternModal && !els.patternModal.classList.contains('hidden')) {
-        closePatternModal();
-        return;
-      }
-      if (document.body.classList.contains('mobile-settings-open')) {
+      // The desktop studio shell keeps its panel open; Escape there closes menus and dialogs only.
+      if (document.body.classList.contains('mobile-settings-open') && !document.body.classList.contains('sh-desk')) {
         setSettingsOpen(false);
         if (els.mobileSettingsBtn) {
           els.mobileSettingsBtn.setAttribute('aria-expanded', 'false');
@@ -382,13 +415,12 @@ function bindUI() {
       if (isFormField) return;
       resetView();
     }
-    if (!isFormField && e.key === '1') { AppState.mode = 'sleeve'; projectStateToUI(); scheduleRebuild(); saveSettings(); }
-    if (!isFormField && e.key === '2') { AppState.mode = 'logo-only'; projectStateToUI(); scheduleRebuild(); saveSettings(); }
-    if (!isFormField && e.key === '3') { AppState.mode = 'flat'; projectStateToUI(); scheduleRebuild(); saveSettings(); }
+    // Number keys pick camera views (view-nav.js). The output is chosen by the app, not by a key.
     if (e.key === 'c' || e.key === 'C') {
       if (isFormField) return;
       AppState.relief = 'carved'; projectStateToUI(); scheduleRebuild(); saveSettings();
     }
+    if ((e.key === 'i' || e.key === 'I') && !mod && !isFormField) toggleReliefInvert();
     if (e.key === 'v' || e.key === 'V') {
       if (isFormField) return;
       AppState.relief = 'raised'; projectStateToUI(); scheduleRebuild(); saveSettings();
