@@ -32,6 +32,10 @@
       "destination": "/caviot/privacy.html"
     },
     {
+      "source": "/caviot/terms",
+      "destination": "/caviot/terms.html"
+    },
+    {
       "source": "/caviot/support",
       "destination": "/caviot/support.html"
     },
